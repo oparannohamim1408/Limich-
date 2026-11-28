@@ -22,7 +22,7 @@ const header=()=>`<header><img src="logo.jpg" alt="LIMICH"></header>`;
 const loading=()=>`<div class="card big mu">Loading...</div>`;
 
 function init(){
- if(firebaseConfig.apiKey.startsWith("YOUR")){app.innerHTML=header()+`<main><div class="card"><b>Setup baki ache</b><p>config.js file-e Firebase config boshan.</p></div></main>`;return}
+ if(firebaseConfig.apiKey.startsWith("YOUR")){app.innerHTML=header()+`<main><div class="card"><b>Setup needed</b><p>Add your Firebase config in config.js.</p></div></main>`;return}
  const fb=initializeApp(firebaseConfig);fbAuth=getAuth(fb);db=getFirestore(fb);
  app.innerHTML=header()+`<main class="mu">Loading...</main>`;
  onAuthStateChanged(fbAuth,async u=>{user=u;profile=null;stopChat();if(u){try{const s=await getDoc(doc(db,"profiles",u.uid));profile=s.exists()?s.data():null}catch(e){toast(friendly(e))}}if(profile&&!profile.banned)go("home");else render()});
@@ -115,7 +115,7 @@ async function loadHome(){
 }
 function homeView(){
  if(posts===null)return loading();
- if(!posts.length)return `<div class="card big"><p>Kono post nai. Prothom post ta apni korun!</p><button class="btn" onclick="go('create')">Create post</button></div>`;
+ if(!posts.length)return `<div class="card big"><p>No posts yet. Be the first to post!</p><button class="btn" onclick="go('create')">Create post</button></div>`;
  return posts.map(p=>{const liked=p.likes.includes(user.uid),mine=p.uid==user.uid;
  return `<div class="card"><div class="row">${av(p)}<div><b>${esc(p.name)}</b><div class="mu">${when(p.createdAt)}</div></div></div>${p.text?`<p>${esc(p.text)}</p>`:""}${p.img?`<img class="pimg" src="${p.img}" alt="">`:""}<div class="acts2"><button onclick="likePost('${p.id}')">${ic(H,liked)} ${p.likes.length}</button><button onclick="toggleC('${p.id}')">${ic(CB)} ${cmts[p.id]?cmts[p.id].length:"Comments"}</button><span style="flex:1"></span>${mine||profile.isAdmin?`<button onclick="delPost('${p.id}')">Delete</button>`:`<button onclick="reportPost('${p.id}','${p.uid}')">Report</button>`}</div>${openC[p.id]?commentBox(p.id):""}</div>`}).join("")}
 async function likePost(id){const p=posts.find(x=>x.id==id),liked=p.likes.includes(user.uid);try{await updateDoc(doc(db,"posts",id),{likes:liked?arrayRemove(user.uid):arrayUnion(user.uid)});p.likes=liked?p.likes.filter(x=>x!=user.uid):[...p.likes,user.uid]}catch(e){toast(friendly(e))}render()}
@@ -126,10 +126,10 @@ function commentBox(id){return `<div style="margin-top:8px">${(cmts[id]||[]).map
 async function addComment(id){const el=$("#ci_"+id),text=el.value.trim();if(!text)return;try{await addDoc(collection(db,"posts",id,"comments"),{uid:user.uid,name:profile.name,text,createdAt:serverTimestamp()});await loadComments(id)}catch(e){toast(friendly(e))}}
 
 /* ---------- create ---------- */
-function createView(){return `<div class="card"><label>Write something</label><textarea id="ct" rows="4" maxlength="500" placeholder="Ki bhabcho?"></textarea><label>Photo</label><input type="file" accept="image/*" onchange="pickPost(this)"><img id="pp" alt="" style="display:none;width:100%;border-radius:12px;margin-bottom:10px"><button class="btn" onclick="submitPost()">Post</button></div>`}
+function createView(){return `<div class="card"><label>Write something</label><textarea id="ct" rows="4" maxlength="500" placeholder="What is on your mind?"></textarea><label>Photo</label><input type="file" accept="image/*" onchange="pickPost(this)"><img id="pp" alt="" style="display:none;width:100%;border-radius:12px;margin-bottom:10px"><button class="btn" onclick="submitPost()">Post</button></div>`}
 function pickPost(el){const f=el.files[0];if(!f)return;resizeImg(f,700,.7,d=>{postImg=d;const p=$("#pp");p.src=d;p.style.display="block"})}
 async function submitPost(){
- if(busy)return;const text=$("#ct").value.trim();if(!text&&!postImg)return toast("Kichu likhun ba photo din");
+ if(busy)return;const text=$("#ct").value.trim();if(!text&&!postImg)return toast("Write something or add a photo");
  busy=true;
  try{await addDoc(collection(db,"posts"),{uid:user.uid,name:profile.name,thumb:profile.thumb||"",text,img:postImg,likes:[],createdAt:serverTimestamp()});postImg="";toast("Posted");busy=false;go("home");return}catch(e){toast(friendly(e))}
  busy=false;
@@ -157,7 +157,7 @@ async function loadMatch(){
 }
 function matchView(){
  if(cands===null)return loading();
- if(!cands.length)return `<div class="card big"><p>Ekhon aar kono match nai.<br><span class="mu">Pore abar dekhun, ba Me tab-e age preference ar want gender change korun.</span></p><button class="btn g" onclick="resetPass()">Start over</button></div>`;
+ if(!cands.length)return `<div class="card big"><p>No more profiles right now.<br><span class="mu">Check back later, or change your age preference or want gender in the Me tab.</span></p><button class="btn g" onclick="resetPass()">Start over</button></div>`;
  const p=cands[0];
  return `<div class="card big">${p.photo?`<img class="mimg" src="${p.photo}" alt="">`:av(p)}<h2 style="margin:8px 0 2px">${esc(p.name)}, ${calcAge(p.dob)}</h2><div class="mu">${esc(p.location)}${p.religion?" · "+esc(p.religion):""}</div><p>${esc(p.bio)}</p>${(p.likes||[]).map(l=>`<span class="tag">${esc(l)}</span>`).join("")}<div class="acts"><button class="rb" aria-label="Pass" onclick="swipe('${p.id}',0)">✖</button><button class="rb" aria-label="Like" onclick="swipe('${p.id}',1)">${ic(H,1)}</button></div><button class="link" onclick="reportUser('${p.id}')">Report this profile</button></div>`}
 function resetPass(){try{localStorage.removeItem("limich_pass")}catch(e){}go("match")}
@@ -184,7 +184,7 @@ async function loadMsgs(){
 function msgView(){
  if(chatId&&chatWith)return `<div class="row" style="margin-bottom:10px"><button class="link" onclick="closeChat()">← Back</button><div style="flex:1;text-align:center"><b>${esc(chatWith.p.name)}</b></div><button class="link" onclick="reportUser('${chatWith.other}')">Report</button><button class="link" onclick="blockUser()">Block</button></div><div id="msgs" class="msgs">${chatHtml}</div><div class="row"><input id="mi" maxlength="1000" placeholder="Type a message" style="margin:0" onkeydown="if(event.key=='Enter')sendMsg()"><button class="btn" style="width:auto;margin:0" onclick="sendMsg()">Send</button></div>`;
  if(matches===null)return loading();
- if(!matches.length)return `<div class="card big"><p>Ekhono kono match nai. Match tab e giye like din!</p><button class="btn" onclick="go('match')">Find matches</button></div>`;
+ if(!matches.length)return `<div class="card big"><p>No matches yet. Go to the Match tab and like some profiles!</p><button class="btn" onclick="go('match')">Find matches</button></div>`;
  return matches.map(m=>`<div class="card row" onclick="openChat('${m.id}')" style="cursor:pointer">${av(m.p)}<div><b>${esc(m.p.name)}</b><div class="mu">Tap to chat</div></div></div>`).join("")}
 function openChat(mid){
  chatWith=matches.find(m=>m.id==mid);chatId=mid;chatHtml="";render();
