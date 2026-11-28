@@ -1,12 +1,14 @@
-import {firebaseConfig} from "./config.js";
+import * as CFG from "./config.js";
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,sendEmailVerification} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,collection,query,where,orderBy,limit,getDocs,onSnapshot,serverTimestamp,arrayUnion,arrayRemove} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,collection,query,where,orderBy,limit,getDocs,onSnapshot,serverTimestamp,arrayUnion,arrayRemove,writeBatch,increment,Timestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
+const firebaseConfig=CFG.firebaseConfig,PAY=CFG.payment||{bKash:"01XXXXXXXXX",Nagad:"01XXXXXXXXX"},PLANS=CFG.plans||[{name:"1 month",months:1,price:199},{name:"3 months",months:3,price:499},{name:"12 months",months:12,price:1499}];
 const $=s=>document.querySelector(s),app=$("#app");
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let fbAuth=null,db=null,user=null,profile=null,view="landing",mode="login",tab="home",edit=false,showPol=false,adminOpen=false,sel=[],photoData="",thumbData="",busy=false;
-let posts=null,openC={},cmts={},postImg="",cands=null,matches=null,chatId=null,chatWith=null,chatHtml="",unsub=null,reports=null,myBlocks=new Set();
+let posts=null,openC={},cmts={},postImg="",cands=null,matches=null,chatId=null,chatWith=null,chatHtml="",unsub=null,reports=null,myBlocks=new Set(),hidden=new Set(),premiumUntil=null,likesYou=[],likesYouP=[],myPays=null,premView=false,adminTab="users",usersList=null,userQ="",openU={},badlogs=null,payments=null;
+const HIDE=3;
 const H='<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>',CB='<path d="M4 4h16v12H8l-4 4z"/>';
 const ic=(p,f)=>`<svg viewBox="0 0 24 24"${f?' style="fill:var(--pk)"':''}>${p}</svg>`;
 const TABS=[["home",ic('<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>'),"Home"],["match",ic(H),"Match"],["msg",ic(CB),"Message"],["create",ic('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),"Create"],["me",ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>'),"Me"]];
@@ -19,16 +21,31 @@ function maxDob(){const d=new Date();d.setFullYear(d.getFullYear()-18);return d.
 const when=ts=>{const d=ts&&ts.toDate?ts.toDate():new Date();return d.toLocaleString([],{dateStyle:"medium",timeStyle:"short"})};
 const av=p=>`<div class="av">${(p.thumb||p.photo)?`<img src="${p.thumb||p.photo}" alt="">`:esc((p.name||"?")[0].toUpperCase())}</div>`;
 const header=()=>`<header><img src="logo.jpg" alt="LIMICH"></header>`;
+const BAD=["fuck","fucking","shit","bitch","bastard","asshole","dick","pussy","slut","whore","nude","nudes","sex chat","sexchat","khanki","magi","harami","haramjada","chudi","chudbo"];
+const SOLICIT=["callgirl","prostitute","prostitution","paidsex","sexformoney","sexservice","escort"];
+const norm=t=>" "+t.toLowerCase().replace(/0/g,"o").replace(/[1!]/g,"i").replace(/3/g,"e").replace(/[4@]/g,"a").replace(/[5$]/g,"s").replace(/[^a-z]+/g," ").trim()+" ";
+const bad=t=>{const n=norm(t||""),c=n.replace(/ /g,"");return BAD.some(w=>n.includes(" "+w+" "))||SOLICIT.some(w=>c.includes(w))};
+function flagBad(where,text){addDoc(collection(db,"badlog"),{uid:user.uid,name:String((profile&&profile.name)||user.email).slice(0,100),where,text:String(text).slice(0,240),createdAt:serverTimestamp()}).catch(()=>{})}
+function blocked(where,text){if(bad(text)){flagBad(where,text);toast(NOPE);return true}return false}
+const NOPE="Please keep it respectful. Some words are not allowed on LIMICH.";
 const loading=()=>`<div class="card big mu">Loading...</div>`;
 
 function init(){
  if(firebaseConfig.apiKey.startsWith("YOUR")){app.innerHTML=header()+`<main><div class="card"><b>Setup needed</b><p>Add your Firebase config in config.js.</p></div></main>`;return}
  const fb=initializeApp(firebaseConfig);fbAuth=getAuth(fb);db=getFirestore(fb);
  app.innerHTML=header()+`<main class="mu">Loading...</main>`;
- onAuthStateChanged(fbAuth,async u=>{user=u;profile=null;stopChat();if(u){try{const s=await getDoc(doc(db,"profiles",u.uid));profile=s.exists()?s.data():null}catch(e){toast(friendly(e))}}if(profile&&!profile.banned)go("home");else render()});
+ onAuthStateChanged(fbAuth,async u=>{user=u;profile=null;stopChat();if(u&&u.emailVerified)await loadProfile();if(profile&&!profile.banned)go("home");else render()});
 }
+async function loadProfile(){
+ try{const s=await getDoc(doc(db,"profiles",user.uid));profile=s.exists()?s.data():null}catch(e){toast(friendly(e))}
+ try{const p=await getDoc(doc(db,"premium",user.uid));premiumUntil=p.exists()?p.data().until.toMillis():null}catch(e){premiumUntil=null}
+ try{await setDoc(doc(db,"users",user.uid),{email:user.email,lastLogin:serverTimestamp()},{merge:true})}catch(e){}
+}
+function verifyGate(){return header()+`<main><div class="card big"><h2 style="margin-top:0">Verify your email</h2><p>We sent a link to <b>${esc(user.email)}</b>. Open it, then tap the button below. Check your Spam folder too.</p><button class="btn" onclick="checkVerified()">I have verified</button><button class="btn g" onclick="resend()">Resend email</button><button class="btn g" onclick="logout()">Log out</button></div></main>`}
+async function checkVerified(){try{await user.reload();if(!user.emailVerified)return toast("Not verified yet. Open the link in your email first.");await user.getIdToken(true);await loadProfile();if(profile&&!profile.banned)go("home");else render()}catch(e){toast(friendly(e))}}
 function render(){
  if(!user){app.innerHTML=view=="auth"?authView():landing();return}
+ if(!user.emailVerified){app.innerHTML=verifyGate();return}
  if(profile&&profile.banned){app.innerHTML=header()+`<main><div class="card warn big"><b>Account suspended</b><p>Your account was suspended for breaking the LIMICH policy.</p><button class="btn g" onclick="logout()">Log out</button></div></main>`;return}
  if(!profile){app.innerHTML=header()+`<main><h2 style="margin-top:0">Create your profile</h2>${profileForm()}</main>`;return}
  const body={home:homeView,match:matchView,msg:msgView,create:createView,me:meView}[tab]();
@@ -86,6 +103,7 @@ async function saveProfile(){
  const name=g("name"),dob=g("dob"),gender=g("gender"),want=g("want");
  if(!name||!dob||!gender||!want)return toast("Name, date of birth, gender and want gender are required");
  if(calcAge(dob)<18)return toast("You must be 18 or older");
+ if(blocked("profile",name+" | "+g("bio")+" | "+g("loc")))return;
  const pmin=+g("pmin")||18,pmax=+g("pmax")||60;if(pmin<18||pmax<pmin)return toast("Check your age preference");
  busy=true;const first=!profile;
  try{
@@ -100,8 +118,10 @@ async function saveProfile(){
 function meView(){
  if(edit)return profileForm();
  if(adminOpen)return adminView();
+ if(premView)return premiumView();
  const m=profile,v=x=>x?esc(x):'<span class="mu">Not set</span>',row=(k,x)=>`<div class="drow"><span class="mu">${k}</span><b>${x}</b></div>`;
  return (user.emailVerified?"":`<div class="card warn"><b>Verify your email</b><p class="mu" style="margin:4px 0">We sent a link to ${esc(user.email)}.</p><button class="btn g" onclick="resend()">Resend email</button></div>`)+`<div class="card big">${av(m)}<h2 style="margin:4px">${esc(m.name)}, ${calcAge(m.dob)}</h2><div class="mu">${esc(m.location)}</div><p>${v(m.bio)}</p></div><div class="card">${row("Date of birth",esc(new Date(m.dob+"T00:00").toLocaleDateString(undefined,{day:"numeric",month:"long",year:"numeric"}))+" ("+calcAge(m.dob)+" yrs)")}${row("Location",v(m.location))}${row("Religion",v(m.religion))}${row("Likes",(m.likes||[]).length?m.likes.map(l=>`<span class="tag">${esc(l)}</span>`).join(""):v(""))}${row("Gender",v(m.gender))}${row("Want gender",v(m.wantGender))}${row("Age preference",m.prefMin+" – "+m.prefMax)}</div>
+ ${premBlock()}
  <button class="btn" onclick="startEdit()">Edit profile</button>
  ${m.isAdmin?`<button class="btn g" onclick="openAdmin()">Admin panel</button>`:""}
  <button class="btn g" onclick="togglePol()">Policy ${showPol?"▲":"▼"}</button>${showPol?policy():""}
@@ -109,8 +129,10 @@ function meView(){
 function togglePol(){showPol=!showPol;render();if(showPol)setTimeout(()=>window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"}),50)}
 
 /* ---------- home feed ---------- */
+async function loadHidden(){try{const s=await getDocs(query(collection(db,"flags"),where("count",">=",HIDE)));hidden=new Set(s.docs.map(d=>d.id))}catch(e){hidden=new Set()}}
 async function loadHome(){
- try{const s=await getDocs(query(collection(db,"posts"),orderBy("createdAt","desc"),limit(30)));posts=s.docs.map(d=>({id:d.id,likes:[],...d.data()}))}catch(e){toast(friendly(e));posts=posts||[]}
+ await loadHidden();
+ try{const s=await getDocs(query(collection(db,"posts"),orderBy("createdAt","desc"),limit(30)));posts=s.docs.map(d=>({id:d.id,likes:[],...d.data()})).filter(p=>p.uid==user.uid||profile.isAdmin||!(hidden.has("post_"+p.id)||hidden.has("user_"+p.uid)))}catch(e){toast(friendly(e));posts=posts||[]}
  if(tab=="home")render();
 }
 function homeView(){
@@ -123,13 +145,14 @@ async function delPost(id){if(!confirm("Delete this post?"))return;try{await del
 async function toggleC(id){openC[id]=!openC[id];render();if(openC[id]&&!cmts[id])await loadComments(id)}
 async function loadComments(id){try{const s=await getDocs(query(collection(db,"posts",id,"comments"),orderBy("createdAt"),limit(50)));cmts[id]=s.docs.map(d=>({id:d.id,...d.data()}))}catch(e){toast(friendly(e));cmts[id]=[]}render()}
 function commentBox(id){return `<div style="margin-top:8px">${(cmts[id]||[]).map(c=>`<div class="cm"><b>${esc(c.name)}</b> ${esc(c.text)}</div>`).join("")}<div class="row"><input id="ci_${id}" maxlength="300" placeholder="Write a comment" style="margin:6px 0" onkeydown="if(event.key=='Enter')addComment('${id}')"><button class="btn" style="width:auto;margin:0" onclick="addComment('${id}')">Post</button></div></div>`}
-async function addComment(id){const el=$("#ci_"+id),text=el.value.trim();if(!text)return;try{await addDoc(collection(db,"posts",id,"comments"),{uid:user.uid,name:profile.name,text,createdAt:serverTimestamp()});await loadComments(id)}catch(e){toast(friendly(e))}}
+async function addComment(id){const el=$("#ci_"+id),text=el.value.trim();if(!text)return;if(blocked("comment",text))return;try{await addDoc(collection(db,"posts",id,"comments"),{uid:user.uid,name:profile.name,text,createdAt:serverTimestamp()});await loadComments(id)}catch(e){toast(friendly(e))}}
 
 /* ---------- create ---------- */
 function createView(){return `<div class="card"><label>Write something</label><textarea id="ct" rows="4" maxlength="500" placeholder="What is on your mind?"></textarea><label>Photo</label><input type="file" accept="image/*" onchange="pickPost(this)"><img id="pp" alt="" style="display:none;width:100%;border-radius:12px;margin-bottom:10px"><button class="btn" onclick="submitPost()">Post</button></div>`}
 function pickPost(el){const f=el.files[0];if(!f)return;resizeImg(f,700,.7,d=>{postImg=d;const p=$("#pp");p.src=d;p.style.display="block"})}
 async function submitPost(){
  if(busy)return;const text=$("#ct").value.trim();if(!text&&!postImg)return toast("Write something or add a photo");
+ if(blocked("post",text))return;
  busy=true;
  try{await addDoc(collection(db,"posts"),{uid:user.uid,name:profile.name,thumb:profile.thumb||"",text,img:postImg,likes:[],createdAt:serverTimestamp()});postImg="";toast("Posted");busy=false;go("home");return}catch(e){toast(friendly(e))}
  busy=false;
@@ -139,7 +162,13 @@ async function submitPost(){
 async function report(type,target,postId=""){
  const reason=prompt("Why are you reporting? (e.g. prostitution/escort, fake profile, harassment, scam)");
  if(!reason||!reason.trim())return;
- try{await addDoc(collection(db,"reports"),{by:user.uid,target,type,postId,reason:reason.trim().slice(0,300),createdAt:serverTimestamp()});toast("Report sent. Thank you.")}catch(e){toast(friendly(e))}
+ const key=type=="post"?"post_"+postId:"user_"+target;
+ try{
+  const b=writeBatch(db);
+  b.set(doc(db,"reports",user.uid+"_"+key),{by:user.uid,target,type,postId,reason:reason.trim().slice(0,300),createdAt:serverTimestamp()});
+  b.set(doc(db,"flags",key),{count:increment(1),type,target,postId},{merge:true});
+  await b.commit();toast("Report sent. Thank you.");
+ }catch(e){toast(e.code=="permission-denied"?"You already reported this.":friendly(e))}
 }
 const reportUser=id=>report("profile",id),reportPost=(id,u)=>report("post",u,id);
 
@@ -148,18 +177,28 @@ const getPass=()=>{try{return JSON.parse(localStorage.getItem("limich_pass")||"[
 const addPass=id=>{try{localStorage.setItem("limich_pass",JSON.stringify([...getPass(),id]))}catch(e){}};
 async function loadMatch(){
  try{
+  await loadHidden();
   const [ls,bs,ps]=await Promise.all([getDocs(query(collection(db,"likes"),where("from","==",user.uid))),getDocs(query(collection(db,"blocks"),where("by","==",user.uid))),getDocs(query(collection(db,"profiles"),where("banned","==",false),limit(40)))]);
   const liked=new Set(ls.docs.map(d=>d.data().to));myBlocks=new Set(bs.docs.map(d=>d.data().target));
   const pass=getPass(),m=profile,age=calcAge(m.dob);
-  cands=ps.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.id!=user.uid&&!liked.has(p.id)&&!myBlocks.has(p.id)&&!pass.includes(p.id)&&(m.wantGender=="Any"||p.gender==m.wantGender)&&(p.wantGender=="Any"||p.wantGender==m.gender)&&calcAge(p.dob)>=m.prefMin&&calcAge(p.dob)<=m.prefMax&&age>=p.prefMin&&age<=p.prefMax);
+  cands=ps.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.id!=user.uid&&!hidden.has("user_"+p.id)&&!liked.has(p.id)&&!myBlocks.has(p.id)&&!pass.includes(p.id)&&(m.wantGender=="Any"||p.gender==m.wantGender)&&(p.wantGender=="Any"||p.wantGender==m.gender)&&calcAge(p.dob)>=m.prefMin&&calcAge(p.dob)<=m.prefMax&&age>=p.prefMin&&age<=p.prefMax);
+ const ly=(await getDocs(query(collection(db,"likes"),where("to","==",user.uid)))).docs.map(d=>d.data().from).filter(id=>!liked.has(id)&&!myBlocks.has(id)&&!hidden.has("user_"+id));
+  likesYou=ly;likesYouP=[];
+  if(isPremium())for(const id of ly.slice(0,12)){try{const q=await getDoc(doc(db,"profiles",id));if(q.exists()&&!q.data().banned)likesYouP.push({id,...q.data()})}catch(e){}}
  }catch(e){toast(friendly(e));cands=[]}
  if(tab=="match")render();
 }
-function matchView(){
+function matchView(){if(cands!==null)return likesYouCard()+matchCore();return loading()}
+function matchCore(){
  if(cands===null)return loading();
  if(!cands.length)return `<div class="card big"><p>No more profiles right now.<br><span class="mu">Check back later, or change your age preference or want gender in the Me tab.</span></p><button class="btn g" onclick="resetPass()">Start over</button></div>`;
  const p=cands[0];
  return `<div class="card big">${p.photo?`<img class="mimg" src="${p.photo}" alt="">`:av(p)}<h2 style="margin:8px 0 2px">${esc(p.name)}, ${calcAge(p.dob)}</h2><div class="mu">${esc(p.location)}${p.religion?" · "+esc(p.religion):""}</div><p>${esc(p.bio)}</p>${(p.likes||[]).map(l=>`<span class="tag">${esc(l)}</span>`).join("")}<div class="acts"><button class="rb" aria-label="Pass" onclick="swipe('${p.id}',0)">✖</button><button class="rb" aria-label="Like" onclick="swipe('${p.id}',1)">${ic(H,1)}</button></div><button class="link" onclick="reportUser('${p.id}')">Report this profile</button></div>`}
+function likesYouCard(){
+ if(!likesYou.length)return "";
+ if(!isPremium())return `<div class="card big"><b>${likesYou.length} ${likesYou.length==1?"person":"people"} liked you</b><p class="mu" style="margin:4px 0 8px">Go Premium to see who.</p><button class="btn g" onclick="go('me');openPrem()">★ Go Premium</button></div>`;
+ return `<div class="card"><b>Liked you</b><div class="row" style="flex-wrap:wrap;margin-top:8px">${likesYouP.map(p=>`<div style="text-align:center;cursor:pointer;width:70px" onclick="showFirst('${p.id}')">${av(p)}<div class="mu">${esc(p.name)}</div></div>`).join("")}</div></div>`}
+function showFirst(id){const p=likesYouP.find(x=>x.id==id);if(!p)return;cands=[p,...cands.filter(x=>x.id!=id)];render();window.scrollTo(0,0)}
 function resetPass(){try{localStorage.removeItem("limich_pass")}catch(e){}go("match")}
 async function swipe(id,like){
  const p=cands.find(x=>x.id==id);cands=cands.filter(x=>x.id!=id);
@@ -175,9 +214,10 @@ async function swipe(id,like){
 /* ---------- messages ---------- */
 async function loadMsgs(){
  try{
+  await loadHidden();
   const [s,bs]=await Promise.all([getDocs(query(collection(db,"matches"),where("users","array-contains",user.uid))),getDocs(query(collection(db,"blocks"),where("by","==",user.uid)))]);
   myBlocks=new Set(bs.docs.map(d=>d.data().target));
-  matches=(await Promise.all(s.docs.map(async d=>{const o=d.data().users.find(x=>x!=user.uid);if(myBlocks.has(o))return null;try{const ps=await getDoc(doc(db,"profiles",o));return ps.exists()&&!ps.data().banned?{id:d.id,other:o,p:ps.data()}:null}catch(e){return null}}))).filter(Boolean);
+  matches=(await Promise.all(s.docs.map(async d=>{const o=d.data().users.find(x=>x!=user.uid);if(myBlocks.has(o)||hidden.has("user_"+o))return null;try{const ps=await getDoc(doc(db,"profiles",o));return ps.exists()&&!ps.data().banned?{id:d.id,other:o,p:ps.data()}:null}catch(e){return null}}))).filter(Boolean);
  }catch(e){toast(friendly(e));matches=[]}
  if(tab=="msg"&&!chatId)render();
 }
@@ -196,7 +236,7 @@ function openChat(mid){
 function stopChat(){if(unsub){unsub();unsub=null}}
 function closeChat(){stopChat();chatId=null;chatWith=null;render();loadMsgs()}
 async function sendMsg(){
- const el=$("#mi"),text=el.value.trim();if(!text)return;el.value="";
+ const el=$("#mi"),text=el.value.trim();if(!text)return;if(blocked("message",text))return;el.value="";
  try{await addDoc(collection(db,"matches",chatId,"messages"),{from:user.uid,text,createdAt:serverTimestamp()})}catch(e){toast(friendly(e));el.value=text}
 }
 async function blockUser(){
@@ -206,23 +246,110 @@ async function blockUser(){
  closeChat();
 }
 
+/* ---------- premium ---------- */
+const isPremium=()=>premiumUntil&&premiumUntil>Date.now();
+const fdate=ms=>new Date(ms).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
+function premBlock(){return isPremium()?`<div class="card warn big"><b style="color:var(--dk)">★ Premium</b><div class="mu">Active until ${fdate(premiumUntil)}</div><button class="btn g" onclick="openPrem()">Extend</button></div>`:`<button class="btn g" onclick="openPrem()">★ Go Premium</button>`}
+async function openPrem(){
+ premView=true;myPays=null;render();
+ try{const s=await getDocs(query(collection(db,"payments"),where("uid","==",user.uid)));myPays=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0))}catch(e){toast(friendly(e));myPays=[]}
+ if(premView)render();
+}
+function closePrem(){premView=false;render()}
+function premiumView(){
+ return `<button class="btn g" style="margin-top:0" onclick="closePrem()">← Back</button>
+ <div class="card" style="margin-top:14px"><h3 style="margin-top:0;color:var(--pk)">★ LIMICH Premium</h3><p>See who liked you and get Premium status. An admin checks your payment and turns Premium on, usually within a day.</p>
+ ${isPremium()?`<p><b>Active until ${fdate(premiumUntil)}</b></p>`:""}
+ <b>How to pay</b><p class="mu" style="margin:4px 0 10px">Send Money to bKash <b>${esc(PAY.bKash)}</b> or Nagad <b>${esc(PAY.Nagad)}</b>, then fill in the form.</p>
+ <label>Plan</label><select id="pl_plan">${PLANS.map(p=>`<option value="${p.name}">${p.name} – ${p.price} BDT</option>`).join("")}</select>
+ <label>Paid with</label><select id="pl_method"><option>bKash</option><option>Nagad</option></select>
+ <label>Your bKash/Nagad number</label><input id="pl_num" inputmode="tel" maxlength="20">
+ <label>Transaction ID (TrxID)</label><input id="pl_trx" maxlength="30">
+ <button class="btn" onclick="submitPay()">Submit payment</button></div>
+ <h3>My payments</h3>${myPays===null?loading():!myPays.length?`<div class="card big mu">No payments yet.</div>`:myPays.map(p=>`<div class="card"><b>${esc(p.plan)}</b> · ${p.amount} BDT · ${esc(p.method)}<div class="mu">TrxID ${esc(p.trxId)}</div><span class="tag ${p.status=="rejected"?"red":""}">${esc(p.status)}</span></div>`).join("")}`}
+async function submitPay(){
+ const g=id=>$("#"+id).value.trim(),plan=PLANS.find(p=>p.name==g("pl_plan")),trx=g("pl_trx").toUpperCase().replace(/[^A-Z0-9]/g,""),num=g("pl_num");
+ if(num.length<6||trx.length<6)return toast("Enter your number and the Transaction ID");
+ try{await setDoc(doc(db,"payments",trx),{uid:user.uid,name:profile.name,method:g("pl_method"),senderNumber:num,trxId:trx,plan:plan.name,amount:plan.price,status:"pending",createdAt:serverTimestamp()});toast("Payment submitted. Admin will review it.");openPrem()}
+ catch(e){toast(e.code=="permission-denied"?"This Transaction ID was already submitted.":friendly(e))}
+}
+
 /* ---------- admin ---------- */
+async function openAdmin(){adminOpen=true;adminTab="users";render();loadAdmin()}
 function closeAdmin(){adminOpen=false;render()}
-async function openAdmin(){adminOpen=true;reports=null;render();await loadReports()}
+function setAdminTab(t){adminTab=t;render();loadAdmin()}
+function loadAdmin(){return({users:loadUsers,reports:loadReports,bad:loadBad,pay:loadPay})[adminTab]()}
+function adminView(){
+ const tabs=[["users","Users"],["reports","Reports"],["bad","Bad words"],["pay","Payments"]];
+ return `<button class="btn g" style="margin-top:0" onclick="closeAdmin()">← Back</button><div class="tabs">${tabs.map(t=>`<button class="tabb ${adminTab==t[0]?"on":""}" onclick="setAdminTab('${t[0]}')">${t[1]}</button>`).join("")}</div>`+({users:usersTab,reports:reportsTab,bad:badTab,pay:payTab})[adminTab]()}
+
+async function loadUsers(){
+ try{
+  const [ps,us,pr,fl,bl]=await Promise.all([getDocs(query(collection(db,"profiles"),orderBy("createdAt","desc"),limit(100))),getDocs(collection(db,"users")),getDocs(collection(db,"premium")),getDocs(collection(db,"flags")),getDocs(query(collection(db,"badlog"),orderBy("createdAt","desc"),limit(100)))]);
+  const em={},pm={},fc={},bc={};
+  us.docs.forEach(d=>em[d.id]=d.data());pr.docs.forEach(d=>pm[d.id]=d.data().until.toMillis());
+  fl.docs.forEach(d=>{const f=d.data();if(f.type=="profile")fc[f.target]=f.count});
+  bl.docs.forEach(d=>{const u=d.data().uid;bc[u]=(bc[u]||0)+1});
+  usersList=ps.docs.map(d=>({id:d.id,...d.data(),em:em[d.id]||{},prem:pm[d.id]||0,rc:fc[d.id]||0,bc:bc[d.id]||0}));
+ }catch(e){toast(friendly(e));usersList=[]}
+ if(adminOpen&&adminTab=="users")render();
+}
+function usersTab(){
+ if(usersList===null)return loading();
+ return `<input id="uq" placeholder="Search name, email or user ID" value="${esc(userQ)}" oninput="filterUsers(this.value)"><div class="mu" style="margin-bottom:8px">${usersList.length} users with a profile</div><div id="ulist">${usersHtml()}</div>`}
+function filterUsers(v){userQ=v;$("#ulist").innerHTML=usersHtml()}
+function toggleU(id){openU[id]=!openU[id];$("#ulist").innerHTML=usersHtml()}
+function usersHtml(){
+ const q=userQ.trim().toLowerCase();
+ const L=usersList.filter(u=>!q||[u.name,u.em.email,u.id,u.location].join(" ").toLowerCase().includes(q));
+ if(!L.length)return `<div class="card big mu">No users found.</div>`;
+ return L.map(u=>{const prem=u.prem>Date.now();return `<div class="card"><div class="row" onclick="toggleU('${u.id}')" style="cursor:pointer">${av(u)}<div style="flex:1"><b>${esc(u.name)}</b>, ${calcAge(u.dob)} · ${esc(u.gender)}<div class="mu" style="word-break:break-all">${esc(u.em.email||"")}</div><div>${u.banned?'<span class="tag red">Banned</span>':""}${prem?'<span class="tag">★ Premium</span>':""}${u.rc?`<span class="tag">${u.rc} reports</span>`:""}${u.bc?`<span class="tag">${u.bc} bad words</span>`:""}</div></div></div>${openU[u.id]?userDetail(u,prem):""}</div>`}).join("")}
+function userDetail(u,prem){
+ const r=(k,x)=>`<div class="drow"><span class="mu">${k}</span><b style="word-break:break-all">${x===0?0:(x||"-")}</b></div>`;
+ return `<div style="margin-top:10px">${r("User ID",esc(u.id))}${r("Email",esc(u.em.email))}${r("Joined",when(u.createdAt))}${r("Last login",u.em.lastLogin?when(u.em.lastLogin):"")}${r("Date of birth",esc(u.dob))}${r("Gender / wants",esc(u.gender)+" / "+esc(u.wantGender))}${r("Age preference",u.prefMin+" – "+u.prefMax)}${r("Location",esc(u.location))}${r("Religion",esc(u.religion))}${r("Bio",esc(u.bio))}${r("Likes",(u.likes||[]).map(esc).join(", "))}${r("Premium",prem?"Until "+fdate(u.prem):"No")}${r("Reports against",u.rc)}${r("Bad word hits",u.bc)}
+ <div class="two" style="margin-top:8px"><button class="btn g" style="margin:0" onclick="adminBan('${u.id}',${!u.banned})">${u.banned?"Unban":"Ban user"}</button>${prem?`<button class="btn g" style="margin:0" onclick="adminRevoke('${u.id}')">Remove premium</button>`:"<span></span>"}</div>
+ <div class="mu" style="margin:10px 0 4px">Give premium</div><div class="two" style="grid-template-columns:repeat(3,1fr)">${[1,3,12].map(m=>`<button class="btn g" style="margin:0" onclick="adminPrem('${u.id}',${m})">${m} mo</button>`).join("")}</div></div>`}
+async function adminBan(uid,flag){if(!confirm(flag?"Ban this user?":"Unban this user?"))return;try{await updateDoc(doc(db,"profiles",uid),{banned:flag});toast(flag?"User banned":"User unbanned")}catch(e){toast(friendly(e))}loadAdmin()}
+async function grantPremium(uid,months){
+ const cur=await getDoc(doc(db,"premium",uid));let base=Date.now();if(cur.exists()&&cur.data().until.toMillis()>base)base=cur.data().until.toMillis();
+ const d=new Date(base);d.setMonth(d.getMonth()+months);
+ await setDoc(doc(db,"premium",uid),{until:Timestamp.fromDate(d),by:user.uid,months});
+}
+async function adminPrem(uid,m){try{await grantPremium(uid,m);toast("Premium given: "+m+" month(s)")}catch(e){toast(friendly(e))}loadAdmin()}
+async function adminRevoke(uid){if(!confirm("Remove premium from this user?"))return;try{await deleteDoc(doc(db,"premium",uid));toast("Premium removed")}catch(e){toast(friendly(e))}loadAdmin()}
+
 async function loadReports(){
  try{const s=await getDocs(query(collection(db,"reports"),orderBy("createdAt","desc"),limit(50)));
   reports=await Promise.all(s.docs.map(async d=>{const r={id:d.id,...d.data()};try{const p=await getDoc(doc(db,"profiles",r.target));r.tp=p.exists()?p.data():null}catch(e){r.tp=null}return r}))}
  catch(e){toast(friendly(e));reports=[]}
- if(adminOpen)render();
+ if(adminOpen&&adminTab=="reports")render();
 }
-function adminView(){
- const top=`<button class="btn g" style="margin-top:0" onclick="closeAdmin()">← Back</button><h3>Reports</h3>`;
- if(reports===null)return top+loading();
- if(!reports.length)return top+`<div class="card big mu">No reports.</div>`;
- return top+reports.map(r=>`<div class="card"><b>${esc(r.type)}</b> · ${esc(r.tp?r.tp.name:r.target)}${r.tp&&r.tp.banned?" (banned)":""}<p class="mu" style="margin:4px 0 8px">${esc(r.reason)}</p><div class="two"><button class="btn g" style="margin:0" onclick="setBan('${r.target}',${!(r.tp&&r.tp.banned)})">${r.tp&&r.tp.banned?"Unban":"Ban user"}</button><button class="btn g" style="margin:0" onclick="dismiss('${r.id}')">Dismiss</button></div>${r.postId?`<button class="btn g" onclick="adminDelPost('${r.postId}','${r.id}')">Delete post</button>`:""}</div>`).join("")}
-async function setBan(uid,flag){try{await updateDoc(doc(db,"profiles",uid),{banned:flag});toast(flag?"User banned":"User unbanned")}catch(e){toast(friendly(e))}loadReports()}
-async function adminDelPost(pid,rid){try{await deleteDoc(doc(db,"posts",pid));await deleteDoc(doc(db,"reports",rid))}catch(e){toast(friendly(e))}loadReports()}
-async function dismiss(rid){try{await deleteDoc(doc(db,"reports",rid))}catch(e){toast(friendly(e))}loadReports()}
+function reportsTab(){
+ if(reports===null)return loading();
+ if(!reports.length)return `<div class="card big mu">No reports.</div>`;
+ return reports.map(r=>`<div class="card"><b>${esc(r.type)}</b> · ${esc(r.tp?r.tp.name:r.target)}${r.tp&&r.tp.banned?" (banned)":""}<div class="mu" style="word-break:break-all">User ID ${esc(r.target)}</div><p class="mu" style="margin:4px 0 8px">${esc(r.reason)}</p><div class="two"><button class="btn g" style="margin:0" onclick="setBan('${r.target}',${!(r.tp&&r.tp.banned)})">${r.tp&&r.tp.banned?"Unban":"Ban user"}</button><button class="btn g" style="margin:0" onclick="dismiss('${r.id}')">Dismiss</button></div>${r.postId?`<button class="btn g" onclick="adminDelPost('${r.postId}','${r.id}')">Delete post</button>`:""}</div>`).join("")}
+async function setBan(uid,flag){try{await updateDoc(doc(db,"profiles",uid),{banned:flag});toast(flag?"User banned":"User unbanned")}catch(e){toast(friendly(e))}loadAdmin()}
+async function adminDelPost(pid,rid){try{await deleteDoc(doc(db,"posts",pid));await deleteDoc(doc(db,"reports",rid))}catch(e){toast(friendly(e))}loadAdmin()}
+async function dismiss(rid){try{await deleteDoc(doc(db,"reports",rid));await deleteDoc(doc(db,"flags",rid.slice(rid.indexOf("_")+1)))}catch(e){toast(friendly(e))}loadAdmin()}
+
+async function loadBad(){try{const s=await getDocs(query(collection(db,"badlog"),orderBy("createdAt","desc"),limit(100)));badlogs=s.docs.map(d=>({id:d.id,...d.data()}))}catch(e){toast(friendly(e));badlogs=[]}if(adminOpen&&adminTab=="bad")render()}
+function badTab(){
+ if(badlogs===null)return loading();
+ if(!badlogs.length)return `<div class="card big mu">No blocked words yet.</div>`;
+ return badlogs.map(b=>`<div class="card"><b>${esc(b.name)}</b> · ${esc(b.where)}<div class="mu">${when(b.createdAt)}</div><div class="mu" style="word-break:break-all">User ID ${esc(b.uid)}</div><p>“${esc(b.text)}”</p><div class="two"><button class="btn g" style="margin:0" onclick="setBan('${b.uid}',true)">Ban user</button><button class="btn g" style="margin:0" onclick="dismissBad('${b.id}')">Dismiss</button></div></div>`).join("")}
+async function dismissBad(id){try{await deleteDoc(doc(db,"badlog",id))}catch(e){toast(friendly(e))}loadAdmin()}
+
+async function loadPay(){try{const s=await getDocs(query(collection(db,"payments"),orderBy("createdAt","desc"),limit(100)));payments=s.docs.map(d=>({id:d.id,...d.data()}))}catch(e){toast(friendly(e));payments=[]}if(adminOpen&&adminTab=="pay")render()}
+function payTab(){
+ if(payments===null)return loading();
+ if(!payments.length)return `<div class="card big mu">No payments yet.</div>`;
+ return payments.map(p=>`<div class="card"><b>${esc(p.name)}</b> · ${esc(p.plan)} · ${p.amount} BDT<div class="mu">${esc(p.method)} ${esc(p.senderNumber)}<br>TrxID <b>${esc(p.trxId)}</b><br>${when(p.createdAt)}</div><span class="tag ${p.status=="rejected"?"red":""}">${esc(p.status)}</span>${p.status=="pending"?`<div class="two" style="margin-top:8px"><button class="btn g" style="margin:0" onclick="approvePay('${p.id}')">Approve</button><button class="btn g" style="margin:0" onclick="rejectPay('${p.id}')">Reject</button></div>`:""}</div>`).join("")}
+async function approvePay(id){
+ const p=payments.find(x=>x.id==id);if(!confirm("Approve "+p.plan+" for "+p.name+"? Make sure you received "+p.amount+" BDT (TrxID "+p.trxId+")."))return;
+ try{await grantPremium(p.uid,(PLANS.find(x=>x.name==p.plan)||{months:1}).months);await updateDoc(doc(db,"payments",id),{status:"approved",reviewedAt:serverTimestamp()});toast("Premium turned on")}catch(e){toast(friendly(e))}
+ loadAdmin();
+}
+async function rejectPay(id){if(!confirm("Reject this payment?"))return;try{await updateDoc(doc(db,"payments",id),{status:"rejected",reviewedAt:serverTimestamp()})}catch(e){toast(friendly(e))}loadAdmin()}
 
 init();
-Object.assign(window,{go,setView,startEdit,cancelEdit,togglePol,tl,pick,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,setBan,adminDelPost,dismiss});
+Object.assign(window,{go,setView,startEdit,cancelEdit,togglePol,tl,pick,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});

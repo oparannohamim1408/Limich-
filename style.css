@@ -45,3 +45,7 @@ label{font-size:13px;color:var(--mu)}
 .msgs{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .m{max-width:78%;padding:8px 12px;border-radius:16px;background:var(--ln);word-wrap:break-word}
 .m.me{align-self:flex-end;background:var(--pk);color:#fff}
+.tabs{display:flex;gap:6px;margin:12px 0;overflow-x:auto}
+.tabb{flex:1;border:1px solid var(--ln);background:var(--card);color:var(--pk);border-radius:18px;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.tabb.on{background:var(--pk);color:#fff}
+.tag.red{background:var(--dk);color:#fff}
