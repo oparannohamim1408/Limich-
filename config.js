@@ -1,8 +1,9 @@
-// Firebase console > Project settings > Your apps > Web app (</>) theke
-// firebaseConfig er shob lekha ekhane boshan. (Eta public thakte pare.)
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyBg2PtuND3KFEX7nCACTkxAvQqNXMXaSpI",
+  authDomain: "limich.firebaseapp.com",
+  projectId: "limich",
+  storageBucket: "limich.firebasestorage.app",
+  messagingSenderId: "431815344575",
+  appId: "1:431815344575:web:62f3aea53ff5ad5a92e10a",
+  measurementId: "G-44CLSJ5ZZY"
 };
