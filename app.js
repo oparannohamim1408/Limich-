@@ -64,7 +64,7 @@ function policy(){
  const P=[["Eligibility","LIMICH is only for people aged 18 or above. Please give your real age and details."],["Respect and safety","No harassment, hate speech, threats, nudity, fake profiles or scams. Never send money to anyone you meet here."],["Your content","You are responsible for the posts, photos, comments and messages you share. Content that breaks these rules can be removed."],["Privacy","Your profile details are used only for matching and showing your profile. We do not sell your personal data."],["Meeting safely","Meet in a public place, tell a friend or family member, and never share your password, OTP or bank details."],["Reporting","If someone breaks these rules, use Report or Block. Reported accounts are reviewed and can be banned."]];
  return `<h3 style="color:var(--pk);margin:22px 0 10px">App Policy</h3><div class="card warn"><b style="color:var(--dk)">Zero tolerance policy</b><p style="margin:6px 0 0"><b>LIMICH does not support prostitution, escorting, paid sex or any kind of sex work.</b> Anyone found doing this, or offering or asking for it, will be permanently banned, may face legal action and can be reported to the authorities.</p></div>`+P.map(x=>`<div class="card"><b style="color:var(--pk)">${x[0]}</b><p style="margin:6px 0 0">${x[1]}</p></div>`).join("")
 }
-function landing(){return header()+`<main><section class="hero"><h1>Meet someone who shares your world</h1><p>LIMICH is a dating site for people 18+ who want real relationships. Pick your likes, say who you want to meet, and match.</p><button class="btn" onclick="setView('auth','signup')">Join free</button><button class="btn g" onclick="setView('auth','login')">Log in</button></section>${policy()}</main>`}
+function landing(){return header()+`<main><section class="hero"><h1>Meet someone who shares your world</h1><p>LIMICH is a dating site for people 18+ who want real relationships. Pick your likes, say who you want to meet, and match.</p><button class="btn" onclick="setView('auth','signup')">Join free</button><button class="btn g" onclick="setView('auth','login')">Log in</button>${installBtn()}</section>${policy()}</main>`}
 function authView(){const su=mode=="signup";return header()+`<main><div class="card"><h2 style="margin-top:0">${su?"Create account":"Log in"}</h2><label>Email</label><input id="em" type="email" autocomplete="email"><label>Password (6+ characters)</label><input id="pw" type="password" autocomplete="${su?"new-password":"current-password"}">${su?`<label style="display:flex;color:var(--tx)"><input id="ok" type="checkbox">I am 18 or older and I accept the policy, including zero tolerance for prostitution and escorting.</label>`:""}<button class="btn" id="ab" onclick="auth()">${su?"Create account":"Log in"}</button><button class="link" onclick="setView('auth','${su?"login":"signup"}')">${su?"I already have an account":"Create a new account"}</button><button class="link" onclick="setView('landing')">Back</button></div></main>`}
 async function auth(){
  const email=$("#em").value.trim(),pw=$("#pw").value,su=mode=="signup";
@@ -125,6 +125,7 @@ function meView(){
  <button class="btn" onclick="startEdit()">Edit profile</button>
  ${m.isAdmin?`<button class="btn g" onclick="openAdmin()">Admin panel</button>`:""}
  <button class="btn g" onclick="togglePol()">Policy ${showPol?"▲":"▼"}</button>${showPol?policy():""}
+ ${installBtn()}
  <button class="btn g" style="margin-top:22px" onclick="logout()">Log out</button>`}
 function togglePol(){showPol=!showPol;render();if(showPol)setTimeout(()=>window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"}),50)}
 
@@ -351,5 +352,10 @@ async function approvePay(id){
 }
 async function rejectPay(id){if(!confirm("Reject this payment?"))return;try{await updateDoc(doc(db,"payments",id),{status:"rejected",reviewedAt:serverTimestamp()})}catch(e){toast(friendly(e))}loadAdmin()}
 
+let deferredPrompt=null;
+const installBtn=()=>deferredPrompt?`<button class="btn g" onclick="installApp()">Install LIMICH app</button>`:"";
+async function installApp(){if(!deferredPrompt)return;deferredPrompt.prompt();try{await deferredPrompt.userChoice}catch(e){}deferredPrompt=null;render()}
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;if((!user&&view=="landing")||(user&&profile&&tab=="me"&&!edit&&!adminOpen&&!premView))render()});
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 init();
-Object.assign(window,{go,setView,startEdit,cancelEdit,togglePol,tl,pick,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
+Object.assign(window,{installApp,go,setView,startEdit,cancelEdit,togglePol,tl,pick,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
