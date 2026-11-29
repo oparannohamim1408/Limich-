@@ -1,6 +1,6 @@
 import * as CFG from "./config.js";
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {initializeAuth,indexedDBLocalPersistence,browserLocalPersistence,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,sendEmailVerification} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {initializeAuth,indexedDBLocalPersistence,browserLocalPersistence,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,sendEmailVerification,GoogleAuthProvider,signInWithPopup,browserPopupRedirectResolver} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,collection,query,where,orderBy,limit,getDocs,onSnapshot,serverTimestamp,arrayUnion,arrayRemove,writeBatch,increment,Timestamp,startAfter} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig=CFG.firebaseConfig,PAY=CFG.payment||{bKash:"01XXXXXXXXX",Nagad:"01XXXXXXXXX"},PLANS=CFG.plans||[{name:"1 month",months:1,price:199},{name:"3 months",months:3,price:499},{name:"12 months",months:12,price:1499}];
@@ -14,7 +14,7 @@ const H='<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5
 const ic=(p,f)=>`<svg viewBox="0 0 24 24"${f?' style="fill:var(--pk)"':''}>${p}</svg>`;
 const TABS=[["home",ic('<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>'),"Home"],["match",ic(H),"Match"],["msg",ic(CB),"Message"],["create",ic('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),"Create"],["me",ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>'),"Me"]];
 const LK={Sports:["Football","Cricket","Badminton","Basketball","Tennis","Volleyball","Table tennis","Gym","Running","Cycling","Chess"],Food:["Coffee","Tea","Biryani","Fuchka","Burger","Pizza","Chocolate","Ice cream","Street food","Seafood","Desserts","Cooking"],Fancy:["Classic songs","Anime","Movies","K-drama","Poetry","Art","Photography","Fashion","Gaming","Guitar","Dancing","Podcasts"],Extra:["Travel","Swimming","Reading books","Hiking","Camping","Gardening","Pets","Writing","Meditation","Volunteering","Driving"],Habits:["Non-smoker","Social smoker","Smoker","Non-drinker","Social drinker","Drinker","Early bird","Night owl","Vegetarian"]};
-const ERR={"auth/invalid-credential":"Wrong email or password","auth/email-already-in-use":"This email already has an account. Please log in","auth/weak-password":"Password must be 6+ characters","auth/invalid-email":"Email is not valid","auth/too-many-requests":"Too many tries. Please wait and try again","permission-denied":"Not allowed. Check your details or rules"};
+const ERR={"auth/invalid-credential":"Wrong email or password","auth/email-already-in-use":"This email already has an account. Please log in","auth/weak-password":"Password must be 6+ characters","auth/invalid-email":"Email is not valid","auth/too-many-requests":"Too many tries. Please wait and try again","auth/unauthorized-domain":"This website is not allowed in Firebase yet","auth/operation-not-allowed":"This sign-in method is not turned on yet","auth/popup-blocked":"Popup was blocked. Please allow popups and try again","permission-denied":"Not allowed. Check your details or rules"};
 const friendly=e=>ERR[e.code]||e.message||"Something went wrong";
 function toast(t){const d=document.createElement("div");d.className="toast";d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),3200)}
 function calcAge(d){const [y,m,x]=d.split("-").map(Number),n=new Date();let a=n.getFullYear()-y;if(n<new Date(n.getFullYear(),m-1,x))a--;return a}
@@ -58,7 +58,7 @@ function togglePolBox(btn){
  b.innerHTML=open?policy():"";if(btn)btn.textContent=btn.textContent.replace(/[▼▲]/,open?"▲":"▼");
  if(open)b.scrollIntoView({behavior:"smooth",block:"start"});
 }
-function verifyGate(){return header()+`<main><div class="card big"><h2 style="margin-top:0">Verify your email</h2><p>We sent a link to <b>${esc(user.email)}</b>. Open it, then tap the button below. Check your Spam folder too.</p><button class="btn" onclick="checkVerified()">I have verified</button><button class="btn g" onclick="resend()">Resend email</button><button class="btn g" onclick="logout()">Log out</button></div></main>`}
+function verifyGate(){return header()+`<main><div class="card big"><h2 style="margin-top:0">Verify your email</h2><p>We sent a link to <b>${esc(user.email)}</b> from <b>noreply@limich.firebaseapp.com</b>. It can take a few minutes. Check your <b>Spam</b>, <b>Promotions</b> or <b>All Mail</b> folder too.</p><p class="mu">Wrong email? Log out and sign up again. Gmail users can log in with <b>Continue with Google</b> instead.</p><button class="btn" onclick="checkVerified()">I have verified</button><button class="btn g" onclick="resend()">Resend email</button><button class="btn g" onclick="logout()">Log out</button></div></main>`}
 async function checkVerified(){try{await user.reload();if(!user.emailVerified)return toast("Not verified yet. Open the link in your email first.");await user.getIdToken(true);await loadProfile();if(profile&&!profile.banned&&policyOk){startWatch();go("home")}else render()}catch(e){toast(friendly(e))}}
 function render(){
  if(!user){app.innerHTML=view=="auth"?authView():landing();return}
@@ -85,7 +85,7 @@ function policy(){
  return `<h3 style="color:var(--pk);margin:22px 0 10px">App Policy</h3><div class="card warn"><b style="color:var(--dk)">Zero tolerance policy</b><p style="margin:6px 0 0"><b>LIMICH does not support prostitution, escorting, paid sex or any kind of sex work.</b> Anyone found doing this, or offering or asking for it, will be permanently banned, may face legal action and can be reported to the authorities.</p></div>`+P.map(x=>`<div class="card"><b style="color:var(--pk)">${x[0]}</b><p style="margin:6px 0 0">${x[1]}</p></div>`).join("")
 }
 function landing(){return header()+`<main><section class="hero"><h1>Meet someone who shares your world</h1><p>LIMICH is a dating site for people 18+ who want real relationships. Pick your likes, say who you want to meet, and match.</p><button class="btn" onclick="setView('auth','signup')">Join free</button><button class="btn g" onclick="setView('auth','login')">Log in</button>${installBtn()}</section><p class="mu" style="text-align:center;margin:6px 0">By joining you agree to our policy.</p><button class="btn g" onclick="togglePolBox(this)">Policy ▼</button><div id="polbox"></div></main>`}
-function authView(){const su=mode=="signup";return header()+`<main><div class="card"><h2 style="margin-top:0">${su?"Create account":"Log in"}</h2><label>Email</label><input id="em" type="email" autocomplete="email"><label>Password (6+ characters)</label><input id="pw" type="password" autocomplete="${su?"new-password":"current-password"}">${su?`<label style="display:flex;color:var(--tx)"><input id="ok" type="checkbox">I am 18 or older and I accept the policy, including zero tolerance for prostitution and escorting.</label><button class="link" onclick="togglePolBox(this)">Read the policy ▼</button><div id="polbox"></div>`:""}<button class="btn" id="ab" onclick="auth()">${su?"Create account":"Log in"}</button><button class="link" onclick="setView('auth','${su?"login":"signup"}')">${su?"I already have an account":"Create a new account"}</button><button class="link" onclick="setView('landing')">Back</button></div></main>`}
+function authView(){const su=mode=="signup";return header()+`<main><div class="card"><h2 style="margin-top:0">${su?"Create account":"Log in"}</h2><button class="btn g" id="gb" onclick="googleSignIn()" style="margin-top:0">Continue with Google</button><div class="mu" style="text-align:center;margin:10px 0 2px">or use your email</div><label>Email</label><input id="em" type="email" autocomplete="email"><label>Password (6+ characters)</label><input id="pw" type="password" autocomplete="${su?"new-password":"current-password"}">${su?`<label style="display:flex;color:var(--tx)"><input id="ok" type="checkbox">I am 18 or older and I accept the policy, including zero tolerance for prostitution and escorting.</label><button class="link" onclick="togglePolBox(this)">Read the policy ▼</button><div id="polbox"></div>`:""}<button class="btn" id="ab" onclick="auth()">${su?"Create account":"Log in"}</button><button class="link" onclick="setView('auth','${su?"login":"signup"}')">${su?"I already have an account":"Create a new account"}</button><button class="link" onclick="setView('landing')">Back</button></div></main>`}
 async function auth(){
  const email=$("#em").value.trim(),pw=$("#pw").value,su=mode=="signup";
  if(!email||pw.length<6)return toast("Enter your email and a password of 6+ characters");
@@ -97,7 +97,16 @@ async function auth(){
  }catch(e){$("#ab").disabled=false;toast(friendly(e))}
 }
 async function logout(){stopChat();stopWatch();await signOut(fbAuth);view="landing";render()}
-async function resend(){try{await sendEmailVerification(user);toast("Verification email sent")}catch(e){toast(friendly(e))}}
+let resendAt=0;
+async function resend(){
+ const w=Math.ceil((resendAt-Date.now())/1000);if(w>0)return toast("Please wait "+w+" seconds before sending again");
+ try{await sendEmailVerification(user);resendAt=Date.now()+60000;toast("Email sent. Check Inbox, Spam and Promotions.")}catch(e){toast(friendly(e))}
+}
+async function googleSignIn(){
+ const b=$("#gb");if(b)b.disabled=true;
+ try{await signInWithPopup(fbAuth,new GoogleAuthProvider(),browserPopupRedirectResolver)}
+ catch(e){if(b)b.disabled=false;if(e.code!="auth/popup-closed-by-user"&&e.code!="auth/cancelled-popup-request")toast(friendly(e))}
+}
 function setView(v,m){view=v;if(m)mode=m;render()}
 
 /* ---------- image helper ---------- */
@@ -579,4 +588,4 @@ async function installApp(){if(!deferredPrompt)return;deferredPrompt.prompt();tr
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;if((!user&&view=="landing")||(user&&profile&&tab=="me"&&!edit&&!adminOpen&&!premView))render()});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 init();
-Object.assign(window,{acceptPolicy,togglePolBox,startCall,acceptCall,declineCall,hangUp,toggleMute,toggleCam,loadHome,enableNotif,installApp,go,setView,startEdit,cancelEdit,togglePol,tl,addPics,rmPic,mainPic,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
+Object.assign(window,{googleSignIn,acceptPolicy,togglePolBox,startCall,acceptCall,declineCall,hangUp,toggleMute,toggleCam,loadHome,enableNotif,installApp,go,setView,startEdit,cancelEdit,togglePol,tl,addPics,rmPic,mainPic,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
