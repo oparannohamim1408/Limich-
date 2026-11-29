@@ -9,11 +9,11 @@ export const firebaseConfig = {
 };
 
 // Premium payment-er number. XXXXXXXXX er jaygay apnar asol bKash/Nagad number din.
-export const payment = { bKash: "01XXXXXXXXX", Nagad: "01XXXXXXXXX" };
+export const payment = { bKash: "01342054583", Nagad: "01342054583" };
 
 // Premium plan ar daam (BDT). Chaile badlate paren.
 export const plans = [
-  { name: "1 month",   months: 1,  price: 199 },
-  { name: "3 months",  months: 3,  price: 499 },
-  { name: "12 months", months: 12, price: 1499 }
+  { name: "1 month",   months: 1,  price: 180 },
+  { name: "3 months",  months: 3,  price: 489 },
+  { name: "12 months", months: 12, price: 999 }
 ];
