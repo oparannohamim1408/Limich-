@@ -6,14 +6,14 @@ import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,collection,que
 const firebaseConfig=CFG.firebaseConfig,PAY=CFG.payment||{bKash:"01XXXXXXXXX",Nagad:"01XXXXXXXXX"},PLANS=CFG.plans||[{name:"1 month",months:1,price:199},{name:"3 months",months:3,price:499},{name:"12 months",months:12,price:1499}];
 const $=s=>document.querySelector(s),app=$("#app");
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-let fbAuth=null,db=null,user=null,profile=null,view="landing",mode="login",tab="home",edit=false,showPol=false,adminOpen=false,sel=[],pics=[],busy=false;
+let fbAuth=null,db=null,user=null,profile=null,policyOk=false,view="landing",mode="login",tab="home",edit=false,showPol=false,adminOpen=false,sel=[],pics=[],busy=false;
 let posts=null,openC={},cmts={},postImg="",cands=null,matches=null,chatId=null,chatWith=null,chatHtml="",unsub=null,reports=null,myBlocks=new Set(),hidden=new Set(),premiumUntil=null,likesYou=[],likesYouP=[],myPays=null,premView=false,adminTab="users",usersList=null,userQ="",openU={},badlogs=null,payments=null;
-const HIDE=3,MIN_PICS=3,MAX_PICS=6,galCache={};
-let msgW={},matchW=null,lastMsg={},unread=new Set(),nameCache={};
+const POLICY_V=1,HIDE=3,MIN_PICS=3,MAX_PICS=6,galCache={};
+let premW=null,payW=null,incomingW=null,msgW={},matchW=null,lastMsg={},unread=new Set(),nameCache={};
 const H='<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>',CB='<path d="M4 4h16v12H8l-4 4z"/>';
 const ic=(p,f)=>`<svg viewBox="0 0 24 24"${f?' style="fill:var(--pk)"':''}>${p}</svg>`;
 const TABS=[["home",ic('<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>'),"Home"],["match",ic(H),"Match"],["msg",ic(CB),"Message"],["create",ic('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),"Create"],["me",ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>'),"Me"]];
-const LK={Sports:["Football","Cricket","Badminton","Basketball","Tennis","Volleyball","Table tennis","Gym","Running","Cycling","Chess"],Food:["Coffee","Tea","Biryani","Fuchka","Burger","Pizza","Chocolate","Ice cream","Street food","Seafood","Desserts","Cooking"],Fancy:["Classic songs","Anime","Movies","K-drama","Poetry","Art","Photography","Fashion","Gaming","Guitar","Dancing","Podcasts"],Extra:["Travel","Swimming","Reading books","Hiking","Camping","Gardening","Pets","Writing","Meditation","Volunteering","Driving"]};
+const LK={Sports:["Football","Cricket","Badminton","Basketball","Tennis","Volleyball","Table tennis","Gym","Running","Cycling","Chess"],Food:["Coffee","Tea","Biryani","Fuchka","Burger","Pizza","Chocolate","Ice cream","Street food","Seafood","Desserts","Cooking"],Fancy:["Classic songs","Anime","Movies","K-drama","Poetry","Art","Photography","Fashion","Gaming","Guitar","Dancing","Podcasts"],Extra:["Travel","Swimming","Reading books","Hiking","Camping","Gardening","Pets","Writing","Meditation","Volunteering","Driving"],Habits:["Non-smoker","Social smoker","Smoker","Non-drinker","Social drinker","Drinker","Early bird","Night owl","Vegetarian"]};
 const ERR={"auth/invalid-credential":"Wrong email or password","auth/email-already-in-use":"This email already has an account. Please log in","auth/weak-password":"Password must be 6+ characters","auth/invalid-email":"Email is not valid","auth/too-many-requests":"Too many tries. Please wait and try again","permission-denied":"Not allowed. Check your details or rules"};
 const friendly=e=>ERR[e.code]||e.message||"Something went wrong";
 function toast(t){const d=document.createElement("div");d.className="toast";d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),3200)}
@@ -34,20 +34,37 @@ const loading=()=>`<div class="card big mu">Loading...</div>`;
 function init(){
  if(firebaseConfig.apiKey.startsWith("YOUR")){app.innerHTML=header()+`<main><div class="card"><b>Setup needed</b><p>Add your Firebase config in config.js.</p></div></main>`;return}
  const fb=initializeApp(firebaseConfig);fbAuth=initializeAuth(fb,{persistence:[indexedDBLocalPersistence,browserLocalPersistence]});db=getFirestore(fb);
- onAuthStateChanged(fbAuth,async u=>{user=u;profile=null;stopChat();stopWatch();pics=[];if(u)delete galCache[u.uid];if(u&&u.emailVerified)await loadProfile();if(profile&&!profile.banned){startWatch();go("home")}else render()});
+ onAuthStateChanged(fbAuth,async u=>{user=u;profile=null;policyOk=false;stopChat();stopWatch();pics=[];if(u)delete galCache[u.uid];if(u&&u.emailVerified)await loadProfile();if(profile&&!profile.banned&&policyOk){startWatch();go("home")}else render()});
 }
 async function loadProfile(){
- setDoc(doc(db,"users",user.uid),{email:user.email,lastLogin:serverTimestamp()},{merge:true}).catch(()=>{});
- const [ps,pr]=await Promise.all([getDoc(doc(db,"profiles",user.uid)).catch(e=>{toast(friendly(e));return null}),getDoc(doc(db,"premium",user.uid)).catch(()=>null)]);
+ const uref=doc(db,"users",user.uid);
+ const [ps,pr,us]=await Promise.all([getDoc(doc(db,"profiles",user.uid)).catch(e=>{toast(friendly(e));return null}),getDoc(doc(db,"premium",user.uid)).catch(()=>null),getDoc(uref).catch(()=>null)]);
+ setDoc(uref,{email:user.email,lastLogin:serverTimestamp()},{merge:true}).catch(()=>{});
  profile=ps&&ps.exists()?ps.data():null;
  premiumUntil=pr&&pr.exists()?pr.data().until.toMillis():null;
+ policyOk=!!(us&&us.exists()&&(us.data().policyV||0)>=POLICY_V);
+}
+function policyGate(){return header()+`<main><h2 style="margin-top:0">Our policy</h2><p class="mu">Please read and accept the LIMICH policy to continue.</p>${policy()}<label style="display:flex;color:var(--tx);margin-top:14px"><input id="pok" type="checkbox">I am 18 or older. I have read the policy and I agree to it, including zero tolerance for prostitution and escorting.</label><button class="btn" onclick="acceptPolicy()">I agree and continue</button><button class="btn g" onclick="logout()">I do not agree (log out)</button></main>`}
+async function acceptPolicy(){
+ if(!$("#pok").checked)return toast("Please tick the box to continue");
+ try{
+  await setDoc(doc(db,"users",user.uid),{email:user.email,lastLogin:serverTimestamp(),policyV:POLICY_V,policyAt:serverTimestamp()},{merge:true});
+  policyOk=true;
+  if(profile&&!profile.banned){startWatch();go("home")}else render();
+ }catch(e){toast(friendly(e))}
+}
+function togglePolBox(btn){
+ const b=$("#polbox");if(!b)return;const open=!b.innerHTML;
+ b.innerHTML=open?policy():"";if(btn)btn.textContent=btn.textContent.replace(/[▼▲]/,open?"▲":"▼");
+ if(open)b.scrollIntoView({behavior:"smooth",block:"start"});
 }
 function verifyGate(){return header()+`<main><div class="card big"><h2 style="margin-top:0">Verify your email</h2><p>We sent a link to <b>${esc(user.email)}</b>. Open it, then tap the button below. Check your Spam folder too.</p><button class="btn" onclick="checkVerified()">I have verified</button><button class="btn g" onclick="resend()">Resend email</button><button class="btn g" onclick="logout()">Log out</button></div></main>`}
-async function checkVerified(){try{await user.reload();if(!user.emailVerified)return toast("Not verified yet. Open the link in your email first.");await user.getIdToken(true);await loadProfile();if(profile&&!profile.banned){startWatch();go("home")}else render()}catch(e){toast(friendly(e))}}
+async function checkVerified(){try{await user.reload();if(!user.emailVerified)return toast("Not verified yet. Open the link in your email first.");await user.getIdToken(true);await loadProfile();if(profile&&!profile.banned&&policyOk){startWatch();go("home")}else render()}catch(e){toast(friendly(e))}}
 function render(){
  if(!user){app.innerHTML=view=="auth"?authView():landing();return}
  if(!user.emailVerified){app.innerHTML=verifyGate();return}
  if(profile&&profile.banned){app.innerHTML=header()+`<main><div class="card warn big"><b>Account suspended</b><p>Your account was suspended for breaking the LIMICH policy.</p><button class="btn g" onclick="logout()">Log out</button></div></main>`;return}
+ if(!policyOk){app.innerHTML=policyGate();return}
  if(!profile){app.innerHTML=header()+`<main><h2 style="margin-top:0">Create your profile</h2>${profileForm()}</main>`;return}
  const body={home:homeView,match:matchView,msg:msgView,create:createView,me:meView}[tab]();
  app.innerHTML=header()+`<main>${body}</main><nav>${TABS.map(t=>`<button class="${tab==t[0]?"on":""}" onclick="go('${t[0]}')">${t[1]}${t[2]}${t[0]=="msg"?`<span class="dot" id="msgdot" style="display:${unread.size?"flex":"none"}">${unread.size}</span>`:""}</button>`).join("")}</nav>`;
@@ -67,8 +84,8 @@ function policy(){
  const P=[["Eligibility","LIMICH is only for people aged 18 or above. Please give your real age and details."],["Respect and safety","No harassment, hate speech, threats, nudity, fake profiles or scams. Never send money to anyone you meet here."],["Your content","You are responsible for the posts, photos, comments and messages you share. Content that breaks these rules can be removed."],["Privacy","Your profile details are used only for matching and showing your profile. We do not sell your personal data."],["Meeting safely","Meet in a public place, tell a friend or family member, and never share your password, OTP or bank details."],["Reporting","If someone breaks these rules, use Report or Block. Reported accounts are reviewed and can be banned."]];
  return `<h3 style="color:var(--pk);margin:22px 0 10px">App Policy</h3><div class="card warn"><b style="color:var(--dk)">Zero tolerance policy</b><p style="margin:6px 0 0"><b>LIMICH does not support prostitution, escorting, paid sex or any kind of sex work.</b> Anyone found doing this, or offering or asking for it, will be permanently banned, may face legal action and can be reported to the authorities.</p></div>`+P.map(x=>`<div class="card"><b style="color:var(--pk)">${x[0]}</b><p style="margin:6px 0 0">${x[1]}</p></div>`).join("")
 }
-function landing(){return header()+`<main><section class="hero"><h1>Meet someone who shares your world</h1><p>LIMICH is a dating site for people 18+ who want real relationships. Pick your likes, say who you want to meet, and match.</p><button class="btn" onclick="setView('auth','signup')">Join free</button><button class="btn g" onclick="setView('auth','login')">Log in</button>${installBtn()}</section>${policy()}</main>`}
-function authView(){const su=mode=="signup";return header()+`<main><div class="card"><h2 style="margin-top:0">${su?"Create account":"Log in"}</h2><label>Email</label><input id="em" type="email" autocomplete="email"><label>Password (6+ characters)</label><input id="pw" type="password" autocomplete="${su?"new-password":"current-password"}">${su?`<label style="display:flex;color:var(--tx)"><input id="ok" type="checkbox">I am 18 or older and I accept the policy, including zero tolerance for prostitution and escorting.</label>`:""}<button class="btn" id="ab" onclick="auth()">${su?"Create account":"Log in"}</button><button class="link" onclick="setView('auth','${su?"login":"signup"}')">${su?"I already have an account":"Create a new account"}</button><button class="link" onclick="setView('landing')">Back</button></div></main>`}
+function landing(){return header()+`<main><section class="hero"><h1>Meet someone who shares your world</h1><p>LIMICH is a dating site for people 18+ who want real relationships. Pick your likes, say who you want to meet, and match.</p><button class="btn" onclick="setView('auth','signup')">Join free</button><button class="btn g" onclick="setView('auth','login')">Log in</button>${installBtn()}</section><p class="mu" style="text-align:center;margin:6px 0">By joining you agree to our policy.</p><button class="btn g" onclick="togglePolBox(this)">Policy ▼</button><div id="polbox"></div></main>`}
+function authView(){const su=mode=="signup";return header()+`<main><div class="card"><h2 style="margin-top:0">${su?"Create account":"Log in"}</h2><label>Email</label><input id="em" type="email" autocomplete="email"><label>Password (6+ characters)</label><input id="pw" type="password" autocomplete="${su?"new-password":"current-password"}">${su?`<label style="display:flex;color:var(--tx)"><input id="ok" type="checkbox">I am 18 or older and I accept the policy, including zero tolerance for prostitution and escorting.</label><button class="link" onclick="togglePolBox(this)">Read the policy ▼</button><div id="polbox"></div>`:""}<button class="btn" id="ab" onclick="auth()">${su?"Create account":"Log in"}</button><button class="link" onclick="setView('auth','${su?"login":"signup"}')">${su?"I already have an account":"Create a new account"}</button><button class="link" onclick="setView('landing')">Back</button></div></main>`}
 async function auth(){
  const email=$("#em").value.trim(),pw=$("#pw").value,su=mode=="signup";
  if(!email||pw.length<6)return toast("Enter your email and a password of 6+ characters");
@@ -249,7 +266,7 @@ async function loadMsgs(){
  if(tab=="msg"&&!chatId)render();
 }
 function msgView(){
- if(chatId&&chatWith)return `<div class="row" style="margin-bottom:10px"><button class="link" onclick="closeChat()">← Back</button><div style="flex:1;text-align:center"><b>${esc(chatWith.p.name)}</b></div><button class="link" onclick="reportUser('${chatWith.other}')">Report</button><button class="link" onclick="blockUser()">Block</button></div><div id="msgs" class="msgs">${chatHtml}</div><div class="row"><input id="mi" maxlength="1000" placeholder="Type a message" style="margin:0" onkeydown="if(event.key=='Enter')sendMsg()"><button class="btn" style="width:auto;margin:0" onclick="sendMsg()">Send</button></div>`;
+ if(chatId&&chatWith)return `<div class="row" style="margin-bottom:10px"><button class="link" onclick="closeChat()">← Back</button><div style="flex:1;text-align:center"><b>${esc(chatWith.p.name)}</b></div><button class="link" onclick="reportUser('${chatWith.other}')">Report</button><button class="link" onclick="blockUser()">Block</button></div><div class="callbar"><button class="btn g callb" onclick="startCall('voice')">${ic(PHONE)} Voice call</button><button class="btn g callb" onclick="startCall('video')">${ic(VIDEO)} Video call</button></div>${isPremium()?"":`<div class="mu" style="text-align:center;margin:-4px 0 10px">Calls are for Premium members</div>`}<div id="msgs" class="msgs">${chatHtml}</div><div class="row"><input id="mi" maxlength="1000" placeholder="Type a message" style="margin:0" onkeydown="if(event.key=='Enter')sendMsg()"><button class="btn" style="width:auto;margin:0" onclick="sendMsg()">Send</button></div>`;
  if(matches===null)return loading();
  if(!matches.length)return `<div class="card big"><p>No matches yet. Go to the Match tab and like some profiles!</p><button class="btn" onclick="go('match')">Find matches</button></div>`;
  return matches.slice().sort((x,y)=>((lastMsg[y.id]&&lastMsg[y.id].ts)||0)-((lastMsg[x.id]&&lastMsg[x.id].ts)||0)).map(m=>{const lm=lastMsg[m.id],un=unread.has(m.id);return `<div class="card row" onclick="openChat('${m.id}')" style="cursor:pointer">${av(m.p)}<div style="flex:1;min-width:0"><b>${esc(m.p.name)}</b><div class="mu" style="${un?"font-weight:bold;color:var(--tx)":""};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${lm?(lm.from==user.uid?"You: ":"")+esc(lm.text.slice(0,50)):(un?"New match! Say hi":"Tap to chat")}</div></div>${un?'<span class="udot"></span>':""}</div>`}).join("")}
@@ -276,7 +293,7 @@ async function blockUser(){
 /* ---------- premium ---------- */
 const isPremium=()=>premiumUntil&&premiumUntil>Date.now();
 const fdate=ms=>new Date(ms).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
-function premBlock(){return isPremium()?`<div class="card warn big"><b style="color:var(--dk)">★ Premium</b><div class="mu">Active until ${fdate(premiumUntil)}</div><button class="btn g" onclick="openPrem()">Extend</button></div>`:`<button class="btn g" onclick="openPrem()">★ Go Premium</button>`}
+function premBlock(){return isPremium()?`<div class="card warn big"><b style="color:var(--dk)">★ Premium</b><div class="mu">Active until ${fdate(premiumUntil)}</div>${premiumUntil-Date.now()<3*864e5?`<div style="color:var(--dk);font-size:13px">Ends in ${Math.max(1,Math.ceil((premiumUntil-Date.now())/864e5))} day(s)</div>`:""}<button class="btn g" onclick="openPrem()">Extend</button></div>`:`<button class="btn g" onclick="openPrem()">★ Go Premium</button>`}
 async function openPrem(){
  premView=true;myPays=null;render();
  try{const s=await getDocs(query(collection(db,"payments"),where("uid","==",user.uid)));myPays=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0))}catch(e){toast(friendly(e));myPays=[]}
@@ -285,7 +302,7 @@ async function openPrem(){
 function closePrem(){premView=false;render()}
 function premiumView(){
  return `<button class="btn g" style="margin-top:0" onclick="closePrem()">← Back</button>
- <div class="card" style="margin-top:14px"><h3 style="margin-top:0;color:var(--pk)">★ LIMICH Premium</h3><p>See who liked you and get Premium status. An admin checks your payment and turns Premium on, usually within a day.</p>
+ <div class="card" style="margin-top:14px"><h3 style="margin-top:0;color:var(--pk)">★ LIMICH Premium</h3><ul style="margin:6px 0 10px;padding-left:20px"><li>See who liked you</li><li>Voice and video calls</li><li>Premium status</li></ul><p class="mu">An admin checks your payment and turns Premium on, usually within a day. You will get an alert when it is active.</p>
  ${isPremium()?`<p><b>Active until ${fdate(premiumUntil)}</b></p>`:""}
  <b>How to pay</b><p class="mu" style="margin:4px 0 10px">Send Money to bKash <b>${esc(PAY.bKash)}</b> or Nagad <b>${esc(PAY.Nagad)}</b>, then fill in the form.</p>
  <label>Plan</label><select id="pl_plan">${PLANS.map(p=>`<option value="${p.name}">${p.name} – ${p.price} BDT</option>`).join("")}</select>
@@ -408,7 +425,7 @@ function watchMatch(mid,other){
  },()=>{});
 }
 function startWatch(){
- stopWatch();if(!user||!profile)return;
+ stopWatch();if(!user||!profile)return;watchExtras();
  let init=true;const fresh=(()=>{try{return localStorage.getItem(seenKey())===null}catch(e){return false}})();
  if(fresh){try{localStorage.setItem(seenKey(),"{}")}catch(e){}}
  matchW=onSnapshot(query(collection(db,"matches"),where("users","array-contains",user.uid)),s=>{
@@ -426,9 +443,135 @@ function startWatch(){
   init=false;updateNav();
  },()=>{});
 }
-function stopWatch(){if(matchW){matchW();matchW=null}Object.values(msgW).forEach(f=>f());msgW={};unread=new Set();lastMsg={};document.title=BASE_TITLE}
+function stopWatch(){if(premW){premW();premW=null}if(payW){payW();payW=null}if(incomingW){incomingW();incomingW=null}hideIncoming();if(call)cleanupCall();if(matchW){matchW();matchW=null}Object.values(msgW).forEach(f=>f());msgW={};unread=new Set();lastMsg={};document.title=BASE_TITLE}
 const notifBtn=()=>("Notification" in window&&Notification.permission=="default")?`<button class="btn g" onclick="enableNotif()">Turn on notifications</button>`:"";
 async function enableNotif(){try{const p=await Notification.requestPermission();toast(p=="granted"?"Notifications are on":"Notifications are blocked")}catch(e){}render()}
+
+/* ---------- live premium + calls (WebRTC) ---------- */
+const PHONE='<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',VIDEO='<rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3z"/>';
+const ICE=[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},...(CFG.turn||[])];
+let call=null,incoming=null,ringT=null,ringCtx=null;
+function watchExtras(){
+ // premium: admin approve korle sathe sathe chalu hoy
+ premW=onSnapshot(doc(db,"premium",user.uid),s=>{
+  const was=isPremium();premiumUntil=s.exists()?s.data().until.toMillis():null;
+  if(!was&&isPremium())toast("★ Premium is now active!");
+  if(profile&&!edit&&!adminOpen&&(tab=="me"||tab=="match"||premView))render();
+ },()=>{});
+ payW=onSnapshot(query(collection(db,"payments"),where("uid","==",user.uid)),s=>{
+  s.docChanges().forEach(ch=>{if(ch.type=="modified"){const st=ch.doc.data().status;if(st=="approved")toast("Your payment was approved");else if(st=="rejected")toast("Your payment was rejected")}});
+  if(premView){myPays=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));render()}
+ },()=>{});
+ // incoming call
+ incomingW=onSnapshot(query(collection(db,"calls"),where("to","==",user.uid),where("status","==","ringing")),s=>{
+  s.docChanges().forEach(async ch=>{
+   const id=ch.doc.id,d=ch.doc.data();
+   if(ch.type=="removed"){if(incoming&&incoming.id==id)hideIncoming();return}
+   if(ch.type!="added")return;
+   const ts=d.createdAt?d.createdAt.toMillis():Date.now();
+   if(Date.now()-ts>45000)return;
+   if(call||incoming){updateDoc(doc(db,"calls",id),{status:"declined"}).catch(()=>{});return}
+   showIncoming(id,d,await nameOf(d.from));
+  });
+ },()=>{});
+}
+const mmss=t=>String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0");
+function ringStart(){
+ try{const ac=new (window.AudioContext||window.webkitAudioContext)();ringCtx=ac;const beep=()=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=440;g.gain.value=.15;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.4)};beep();ringT=setInterval(()=>{beep();if(navigator.vibrate)navigator.vibrate([300,150,300])},2000)}catch(e){}
+}
+function ringStop(){if(ringT){clearInterval(ringT);ringT=null}if(ringCtx){try{ringCtx.close()}catch(e){}ringCtx=null}}
+function showIncoming(id,d,name){
+ incoming={id,d,name};
+ const el=document.createElement("div");el.id="inc";
+ el.innerHTML=`<div class="av" style="width:110px;height:110px;font-size:50px">${esc(name[0]||"?")}</div><h2 style="margin:6px 0 0">${esc(name)}</h2><div>Incoming ${d.type} call</div><div class="cbtns" style="position:static;margin-top:30px"><button class="cend" onclick="declineCall()">Decline</button><button class="cok" onclick="acceptCall()">Accept</button></div>`;
+ document.body.appendChild(el);ringStart();notify(name,"Incoming "+d.type+" call","call");
+ incoming.t=setTimeout(()=>{if(incoming&&incoming.id==id)hideIncoming()},45000);
+}
+function hideIncoming(){if(incoming&&incoming.t)clearTimeout(incoming.t);incoming=null;ringStop();const e=$("#inc");if(e)e.remove()}
+function declineCall(){const id=incoming&&incoming.id;hideIncoming();if(id)updateDoc(doc(db,"calls",id),{status:"declined"}).catch(()=>{})}
+function makePc(stream){
+ const pc=new RTCPeerConnection({iceServers:ICE});
+ stream.getTracks().forEach(t=>pc.addTrack(t,stream));
+ pc.ontrack=e=>{const v=$("#rv");if(v&&v.srcObject!==e.streams[0]){v.srcObject=e.streams[0];v.play().catch(()=>{})}};
+ pc.onicecandidate=e=>{if(!e.candidate||!call)return;const c=JSON.stringify(e.candidate);call.id?pushIce(c):call.pending.push(c)};
+ pc.onconnectionstatechange=()=>{
+  if(!call)return;const st=pc.connectionState;
+  if(st=="connected")onConnected();
+  else if(st=="failed"){toast("Call could not connect. Your network may be blocking calls.");endCall(true)}
+  else if(st=="disconnected")setCallStatus("Reconnecting...");
+ };
+ return pc;
+}
+function pushIce(c){addDoc(collection(db,"calls",call.id,"ice"),{from:user.uid,c}).catch(()=>{})}
+function flushRemote(){if(!call)return;call.remoteQ.splice(0).forEach(c=>call.pc.addIceCandidate(c).catch(()=>{}))}
+function hookIce(id){
+ call.pending.splice(0).forEach(pushIce);
+ call.unsubs.push(onSnapshot(collection(db,"calls",id,"ice"),s=>{
+  s.docChanges().forEach(ch=>{if(ch.type!="added")return;const d=ch.doc.data();if(d.from==user.uid||!call)return;
+   const c=JSON.parse(d.c);if(call.pc.remoteDescription)call.pc.addIceCandidate(c).catch(()=>{});else call.remoteQ.push(c)});
+ },()=>{}));
+}
+function showCallUI(status){
+ const el=document.createElement("div");el.id="callui";const v=call.type=="video";
+ el.innerHTML=`<video id="rv" autoplay playsinline ${v?"":'style="display:none"'}></video>${v?'<video id="lv" autoplay playsinline muted></video>':""}<div class="cpeer"><div class="av" style="width:96px;height:96px;font-size:44px">${esc((call.peer||"?")[0])}</div><h2 style="margin:6px 0 0">${esc(call.peer)}</h2><div id="cst">${status}</div></div><div class="cbtns"><button id="bm" onclick="toggleMute()">Mute</button>${v?'<button id="bc" onclick="toggleCam()">Camera off</button>':""}<button class="cend" onclick="hangUp()">End</button></div>`;
+ document.body.appendChild(el);
+ const lv=$("#lv");if(lv){lv.srcObject=call.local;lv.play().catch(()=>{})}
+}
+function setCallStatus(t){const e=$("#cst");if(e)e.textContent=t}
+function onConnected(){
+ if(!call||call.connected)return;call.connected=true;clearTimeout(call.ring);call.t0=Date.now();
+ const cp=$(".cpeer");if(cp&&call.type=="video")cp.classList.add("small");
+ call.tick=setInterval(()=>setCallStatus(mmss(Math.floor((Date.now()-call.t0)/1000))),1000);setCallStatus("00:00");
+}
+async function startCall(type){
+ if(call||incoming)return toast("You are already in a call");
+ if(!isPremium()){toast("Calls are for Premium members");go("me");openPrem();return}
+ if(!window.RTCPeerConnection||!navigator.mediaDevices)return toast("Calls are not supported on this browser");
+ const mid=chatId,other=chatWith.other,name=chatWith.p.name;
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:type=="video"});
+  call={id:null,pc:null,local:stream,type,peer:name,unsubs:[],pending:[],remoteQ:[]};
+  const pc=call.pc=makePc(stream);
+  showCallUI("Calling...");
+  const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+  const ref=await addDoc(collection(db,"calls"),{mid,from:user.uid,to:other,type,status:"ringing",offer:{type:offer.type,sdp:offer.sdp},createdAt:serverTimestamp()});
+  call.id=ref.id;hookIce(ref.id);
+  call.unsubs.push(onSnapshot(ref,s=>{
+   const d=s.data();if(!d||!call||call.id!=ref.id)return;
+   if(d.answer&&!pc.currentRemoteDescription){pc.setRemoteDescription(d.answer).then(flushRemote).catch(()=>{});setCallStatus("Connecting...")}
+   if(d.status=="declined"){toast(name+" declined the call");endCall(false)}
+   else if(d.status=="ended")endCall(false);
+  },()=>{}));
+  call.ring=setTimeout(()=>{if(call&&!call.connected){toast("No answer");endCall(true)}},45000);
+ }catch(e){toast(e.name=="NotAllowedError"?"Please allow microphone"+(type=="video"?" and camera":"")+" access":friendly(e));cleanupCall()}
+}
+async function acceptCall(){
+ const inc=incoming;if(!inc)return;hideIncoming();
+ if(!window.RTCPeerConnection||!navigator.mediaDevices){updateDoc(doc(db,"calls",inc.id),{status:"declined"}).catch(()=>{});return toast("Calls are not supported on this browser")}
+ try{
+  const d=inc.d,stream=await navigator.mediaDevices.getUserMedia({audio:true,video:d.type=="video"});
+  call={id:inc.id,pc:null,local:stream,type:d.type,peer:inc.name,unsubs:[],pending:[],remoteQ:[]};
+  const pc=call.pc=makePc(stream);
+  showCallUI("Connecting...");
+  await pc.setRemoteDescription(d.offer);
+  const ans=await pc.createAnswer();await pc.setLocalDescription(ans);
+  await updateDoc(doc(db,"calls",inc.id),{status:"accepted",answer:{type:ans.type,sdp:ans.sdp}});
+  hookIce(inc.id);flushRemote();
+  call.unsubs.push(onSnapshot(doc(db,"calls",inc.id),s=>{const x=s.data();if(x&&x.status=="ended"&&call&&call.id==inc.id){toast("Call ended");endCall(false)}},()=>{}));
+  call.ring=setTimeout(()=>{if(call&&!call.connected){toast("Could not connect");endCall(true)}},30000);
+ }catch(e){updateDoc(doc(db,"calls",inc.id),{status:"declined"}).catch(()=>{});toast(e.name=="NotAllowedError"?"Please allow microphone access":friendly(e));cleanupCall()}
+}
+function endCall(tellOther){const id=call&&call.id;cleanupCall();if(tellOther&&id)updateDoc(doc(db,"calls",id),{status:"ended"}).catch(()=>{})}
+function hangUp(){endCall(true)}
+function cleanupCall(){
+ if(!call)return;
+ clearTimeout(call.ring);clearInterval(call.tick);call.unsubs.forEach(f=>f());
+ try{call.pc&&call.pc.close()}catch(e){}
+ call.local&&call.local.getTracks().forEach(t=>t.stop());
+ const e=$("#callui");if(e)e.remove();call=null;
+}
+function toggleMute(){if(!call)return;const t=call.local.getAudioTracks();t.forEach(x=>x.enabled=!x.enabled);const b=$("#bm");if(b)b.textContent=t[0]&&t[0].enabled?"Mute":"Unmute"}
+function toggleCam(){if(!call)return;const t=call.local.getVideoTracks();t.forEach(x=>x.enabled=!x.enabled);const b=$("#bc");if(b)b.textContent=t[0]&&t[0].enabled?"Camera off":"Camera on"}
 
 let deferredPrompt=null;
 const installBtn=()=>deferredPrompt?`<button class="btn g" onclick="installApp()">Install LIMICH app</button>`:"";
@@ -436,4 +579,4 @@ async function installApp(){if(!deferredPrompt)return;deferredPrompt.prompt();tr
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;if((!user&&view=="landing")||(user&&profile&&tab=="me"&&!edit&&!adminOpen&&!premView))render()});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 init();
-Object.assign(window,{loadHome,enableNotif,installApp,go,setView,startEdit,cancelEdit,togglePol,tl,addPics,rmPic,mainPic,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
+Object.assign(window,{acceptPolicy,togglePolBox,startCall,acceptCall,declineCall,hangUp,toggleMute,toggleCam,loadHome,enableNotif,installApp,go,setView,startEdit,cancelEdit,togglePol,tl,addPics,rmPic,mainPic,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
