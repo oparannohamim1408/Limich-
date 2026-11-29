@@ -1,7 +1,7 @@
 import * as CFG from "./config.js";
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,sendEmailVerification} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,collection,query,where,orderBy,limit,getDocs,onSnapshot,serverTimestamp,arrayUnion,arrayRemove,writeBatch,increment,Timestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {initializeAuth,indexedDBLocalPersistence,browserLocalPersistence,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,sendEmailVerification} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,collection,query,where,orderBy,limit,getDocs,onSnapshot,serverTimestamp,arrayUnion,arrayRemove,writeBatch,increment,Timestamp,startAfter} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig=CFG.firebaseConfig,PAY=CFG.payment||{bKash:"01XXXXXXXXX",Nagad:"01XXXXXXXXX"},PLANS=CFG.plans||[{name:"1 month",months:1,price:199},{name:"3 months",months:3,price:499},{name:"12 months",months:12,price:1499}];
 const $=s=>document.querySelector(s),app=$("#app");
@@ -21,7 +21,7 @@ function calcAge(d){const [y,m,x]=d.split("-").map(Number),n=new Date();let a=n.
 function maxDob(){const d=new Date();d.setFullYear(d.getFullYear()-18);return d.toISOString().slice(0,10)}
 const when=ts=>{const d=ts&&ts.toDate?ts.toDate():new Date();return d.toLocaleString([],{dateStyle:"medium",timeStyle:"short"})};
 const av=p=>`<div class="av">${(p.thumb||p.photo)?`<img src="${p.thumb||p.photo}" alt="">`:esc((p.name||"?")[0].toUpperCase())}</div>`;
-const header=()=>`<header><img src="logo.jpg" alt="LIMICH"></header>`;
+const header=()=>`<header><img src="logo-sm.jpg" alt="LIMICH" width="272" height="136"></header>`;
 const BAD=["fuck","fucking","shit","bitch","bastard","asshole","dick","pussy","slut","whore","nude","nudes","sex chat","sexchat","khanki","magi","harami","haramjada","chudi","chudbo"];
 const SOLICIT=["callgirl","prostitute","prostitution","paidsex","sexformoney","sexservice","escort"];
 const norm=t=>" "+t.toLowerCase().replace(/0/g,"o").replace(/[1!]/g,"i").replace(/3/g,"e").replace(/[4@]/g,"a").replace(/[5$]/g,"s").replace(/[^a-z]+/g," ").trim()+" ";
@@ -33,15 +33,14 @@ const loading=()=>`<div class="card big mu">Loading...</div>`;
 
 function init(){
  if(firebaseConfig.apiKey.startsWith("YOUR")){app.innerHTML=header()+`<main><div class="card"><b>Setup needed</b><p>Add your Firebase config in config.js.</p></div></main>`;return}
- const fb=initializeApp(firebaseConfig);fbAuth=getAuth(fb);db=getFirestore(fb);
- app.innerHTML=header()+`<main class="mu">Loading...</main>`;
+ const fb=initializeApp(firebaseConfig);fbAuth=initializeAuth(fb,{persistence:[indexedDBLocalPersistence,browserLocalPersistence]});db=getFirestore(fb);
  onAuthStateChanged(fbAuth,async u=>{user=u;profile=null;stopChat();stopWatch();pics=[];if(u)delete galCache[u.uid];if(u&&u.emailVerified)await loadProfile();if(profile&&!profile.banned){startWatch();go("home")}else render()});
 }
 async function loadProfile(){
- try{const s=await getDoc(doc(db,"profiles",user.uid));profile=s.exists()?s.data():null}catch(e){toast(friendly(e))}
- if(profile)await loadGal(user.uid,true);
- try{const p=await getDoc(doc(db,"premium",user.uid));premiumUntil=p.exists()?p.data().until.toMillis():null}catch(e){premiumUntil=null}
- try{await setDoc(doc(db,"users",user.uid),{email:user.email,lastLogin:serverTimestamp()},{merge:true})}catch(e){}
+ setDoc(doc(db,"users",user.uid),{email:user.email,lastLogin:serverTimestamp()},{merge:true}).catch(()=>{});
+ const [ps,pr]=await Promise.all([getDoc(doc(db,"profiles",user.uid)).catch(e=>{toast(friendly(e));return null}),getDoc(doc(db,"premium",user.uid)).catch(()=>null)]);
+ profile=ps&&ps.exists()?ps.data():null;
+ premiumUntil=pr&&pr.exists()?pr.data().until.toMillis():null;
 }
 function verifyGate(){return header()+`<main><div class="card big"><h2 style="margin-top:0">Verify your email</h2><p>We sent a link to <b>${esc(user.email)}</b>. Open it, then tap the button below. Check your Spam folder too.</p><button class="btn" onclick="checkVerified()">I have verified</button><button class="btn g" onclick="resend()">Resend email</button><button class="btn g" onclick="logout()">Log out</button></div></main>`}
 async function checkVerified(){try{await user.reload();if(!user.emailVerified)return toast("Not verified yet. Open the link in your email first.");await user.getIdToken(true);await loadProfile();if(profile&&!profile.banned){startWatch();go("home")}else render()}catch(e){toast(friendly(e))}}
@@ -53,6 +52,7 @@ function render(){
  const body={home:homeView,match:matchView,msg:msgView,create:createView,me:meView}[tab]();
  app.innerHTML=header()+`<main>${body}</main><nav>${TABS.map(t=>`<button class="${tab==t[0]?"on":""}" onclick="go('${t[0]}')">${t[1]}${t[2]}${t[0]=="msg"?`<span class="dot" id="msgdot" style="display:${unread.size?"flex":"none"}">${unread.size}</span>`:""}</button>`).join("")}</nav>`;
  if(tab=="msg"&&chatId)setTimeout(()=>window.scrollTo(0,document.body.scrollHeight),0);
+ if(tab=="me"&&profile&&!edit&&!adminOpen&&!premView&&!galCache[user.uid])loadGal(user.uid).then(()=>{if(tab=="me"&&!edit&&!adminOpen&&!premView)render()});
  if(tab=="match"&&cands&&cands[0]&&cands[0].photo&&!galCache[cands[0].id]){const id=cands[0].id;loadGal(id).then(()=>{const b=$("#galbox");if(b&&cands&&cands[0]&&cands[0].id==id)b.innerHTML=galHtml(cands[0].photo,galCache[id])})}
 }
 function go(t){
@@ -150,16 +150,23 @@ function togglePol(){showPol=!showPol;render();if(showPol)setTimeout(()=>window.
 
 /* ---------- home feed ---------- */
 async function loadHidden(){try{const s=await getDocs(query(collection(db,"flags"),where("count",">=",HIDE)));hidden=new Set(s.docs.map(d=>d.id))}catch(e){hidden=new Set()}}
-async function loadHome(){
- await loadHidden();
- try{const s=await getDocs(query(collection(db,"posts"),orderBy("createdAt","desc"),limit(30)));posts=s.docs.map(d=>({id:d.id,likes:[],...d.data()})).filter(p=>p.uid==user.uid||profile.isAdmin||!(hidden.has("post_"+p.id)||hidden.has("user_"+p.uid)))}catch(e){toast(friendly(e));posts=posts||[]}
+let postsLast=null,postsMore=false;
+async function loadHome(more){
+ if(!more)await loadHidden();
+ try{
+  const base=[collection(db,"posts"),orderBy("createdAt","desc")];
+  const s=await getDocs(more&&postsLast?query(...base,startAfter(postsLast),limit(15)):query(...base,limit(15)));
+  postsLast=s.docs[s.docs.length-1]||postsLast;postsMore=s.docs.length==15;
+  const add=s.docs.map(d=>({id:d.id,likes:[],...d.data()})).filter(p=>p.uid==user.uid||profile.isAdmin||!(hidden.has("post_"+p.id)||hidden.has("user_"+p.uid)));
+  posts=more&&posts?[...posts,...add]:add;
+ }catch(e){toast(friendly(e));posts=posts||[]}
  if(tab=="home")render();
 }
 function homeView(){
  if(posts===null)return loading();
  if(!posts.length)return `<div class="card big"><p>No posts yet. Be the first to post!</p><button class="btn" onclick="go('create')">Create post</button></div>`;
  return posts.map(p=>{const liked=p.likes.includes(user.uid),mine=p.uid==user.uid;
- return `<div class="card"><div class="row">${av(p)}<div><b>${esc(p.name)}</b><div class="mu">${when(p.createdAt)}</div></div></div>${p.text?`<p>${esc(p.text)}</p>`:""}${p.img?`<img class="pimg" src="${p.img}" alt="">`:""}<div class="acts2"><button onclick="likePost('${p.id}')">${ic(H,liked)} ${p.likes.length}</button><button onclick="toggleC('${p.id}')">${ic(CB)} ${cmts[p.id]?cmts[p.id].length:"Comments"}</button><span style="flex:1"></span>${mine||profile.isAdmin?`<button onclick="delPost('${p.id}')">Delete</button>`:`<button onclick="reportPost('${p.id}','${p.uid}')">Report</button>`}</div>${openC[p.id]?commentBox(p.id):""}</div>`}).join("")}
+ return `<div class="card"><div class="row">${av(p)}<div><b>${esc(p.name)}</b><div class="mu">${when(p.createdAt)}</div></div></div>${p.text?`<p>${esc(p.text)}</p>`:""}${p.img?`<img class="pimg" src="${p.img}" alt="">`:""}<div class="acts2"><button onclick="likePost('${p.id}')">${ic(H,liked)} ${p.likes.length}</button><button onclick="toggleC('${p.id}')">${ic(CB)} ${cmts[p.id]?cmts[p.id].length:"Comments"}</button><span style="flex:1"></span>${mine||profile.isAdmin?`<button onclick="delPost('${p.id}')">Delete</button>`:`<button onclick="reportPost('${p.id}','${p.uid}')">Report</button>`}</div>${openC[p.id]?commentBox(p.id):""}</div>`}).join("")+(postsMore?`<button class="btn g" onclick="loadHome(true)">Load more</button>`:"")}
 async function likePost(id){const p=posts.find(x=>x.id==id),liked=p.likes.includes(user.uid);try{await updateDoc(doc(db,"posts",id),{likes:liked?arrayRemove(user.uid):arrayUnion(user.uid)});p.likes=liked?p.likes.filter(x=>x!=user.uid):[...p.likes,user.uid]}catch(e){toast(friendly(e))}render()}
 async function delPost(id){if(!confirm("Delete this post?"))return;try{await deleteDoc(doc(db,"posts",id));posts=posts.filter(x=>x.id!=id)}catch(e){toast(friendly(e))}render()}
 async function toggleC(id){openC[id]=!openC[id];render();if(openC[id]&&!cmts[id])await loadComments(id)}
@@ -169,7 +176,7 @@ async function addComment(id){const el=$("#ci_"+id),text=el.value.trim();if(!tex
 
 /* ---------- create ---------- */
 function createView(){return `<div class="card"><label>Write something</label><textarea id="ct" rows="4" maxlength="500" placeholder="What is on your mind?"></textarea><label>Photo</label><input type="file" accept="image/*" onchange="pickPost(this)"><img id="pp" alt="" style="display:none;width:100%;border-radius:12px;margin-bottom:10px"><button class="btn" onclick="submitPost()">Post</button></div>`}
-function pickPost(el){const f=el.files[0];if(!f)return;resizeImg(f,700,.7,d=>{postImg=d;const p=$("#pp");p.src=d;p.style.display="block"})}
+function pickPost(el){const f=el.files[0];if(!f)return;resizeImg(f,600,.65,d=>{postImg=d;const p=$("#pp");p.src=d;p.style.display="block"})}
 async function submitPost(){
  if(busy)return;const text=$("#ct").value.trim();if(!text&&!postImg)return toast("Write something or add a photo");
  if(blocked("post",text))return;
@@ -198,7 +205,7 @@ const addPass=id=>{try{localStorage.setItem("limich_pass",JSON.stringify([...get
 async function loadMatch(){
  try{
   await loadHidden();
-  const [ls,bs,ps]=await Promise.all([getDocs(query(collection(db,"likes"),where("from","==",user.uid))),getDocs(query(collection(db,"blocks"),where("by","==",user.uid))),getDocs(query(collection(db,"profiles"),where("banned","==",false),limit(40)))]);
+  const [ls,bs,ps]=await Promise.all([getDocs(query(collection(db,"likes"),where("from","==",user.uid))),getDocs(query(collection(db,"blocks"),where("by","==",user.uid))),getDocs(query(collection(db,"profiles"),where("banned","==",false),limit(25)))]);
   const liked=new Set(ls.docs.map(d=>d.data().to));myBlocks=new Set(bs.docs.map(d=>d.data().target));
   const pass=getPass(),m=profile,age=calcAge(m.dob);
   cands=ps.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.id!=user.uid&&!hidden.has("user_"+p.id)&&!liked.has(p.id)&&!myBlocks.has(p.id)&&!pass.includes(p.id)&&(m.wantGender=="Any"||p.gender==m.wantGender)&&(p.wantGender=="Any"||p.wantGender==m.gender)&&calcAge(p.dob)>=m.prefMin&&calcAge(p.dob)<=m.prefMax&&age>=p.prefMin&&age<=p.prefMax);
@@ -429,4 +436,4 @@ async function installApp(){if(!deferredPrompt)return;deferredPrompt.prompt();tr
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;if((!user&&view=="landing")||(user&&profile&&tab=="me"&&!edit&&!adminOpen&&!premView))render()});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 init();
-Object.assign(window,{enableNotif,installApp,go,setView,startEdit,cancelEdit,togglePol,tl,addPics,rmPic,mainPic,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
+Object.assign(window,{loadHome,enableNotif,installApp,go,setView,startEdit,cancelEdit,togglePol,tl,addPics,rmPic,mainPic,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
