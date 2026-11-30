@@ -1,8 +1,9 @@
 import * as CFG from "./config.js";
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {initializeAuth,indexedDBLocalPersistence,browserLocalPersistence,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,sendEmailVerification,GoogleAuthProvider,signInWithPopup,browserPopupRedirectResolver} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,collection,query,where,orderBy,limit,getDocs,onSnapshot,serverTimestamp,arrayUnion,arrayRemove,writeBatch,increment,Timestamp,startAfter} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,addDoc,collection,query,where,orderBy,limit,getDocs,onSnapshot,serverTimestamp,arrayUnion,arrayRemove,writeBatch,increment,Timestamp,startAfter,getCountFromServer} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
+try{const t=localStorage.getItem("limich_theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}
 const firebaseConfig=CFG.firebaseConfig,PAY=CFG.payment||{bKash:"01XXXXXXXXX",Nagad:"01XXXXXXXXX"},PLANS=CFG.plans||[{name:"1 month",months:1,price:199},{name:"3 months",months:3,price:499},{name:"12 months",months:12,price:1499}];
 const $=s=>document.querySelector(s),app=$("#app");
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -10,7 +11,39 @@ let fbAuth=null,db=null,user=null,profile=null,policyOk=false,view="landing",mod
 let posts=null,openC={},cmts={},postImg="",cands=null,matches=null,chatId=null,chatWith=null,chatHtml="",unsub=null,reports=null,myBlocks=new Set(),hidden=new Set(),premiumUntil=null,likesYou=[],likesYouP=[],myPays=null,premView=false,adminTab="users",usersList=null,userQ="",openU={},badlogs=null,payments=null;
 const POLICY_V=1,HIDE=3,MIN_PICS=3,MAX_PICS=6,galCache={};
 let premW=null,payW=null,incomingW=null,msgW={},matchW=null,lastMsg={},unread=new Set(),nameCache={};
-let meSub="",profCache={},iLiked=new Set(),iMatched=new Set();
+const FREE_MAX=11,FREE_CALLS=3;
+let lim={day:"",likes:[],chats:[]},freeUsed=0,limLoaded=false;
+const dayKey=()=>new Date(Date.now()+6*36e5).toISOString().slice(0,10); // Bangladesh din
+const limNow=()=>{if(lim.day!=dayKey())lim={day:dayKey(),likes:[],chats:[]};return lim};
+const likesLeft=()=>Math.max(0,FREE_MAX-limNow().likes.length),chatsLeft=()=>Math.max(0,FREE_MAX-limNow().chats.length);
+async function loadLimits(){
+ try{
+  const [l,c]=await Promise.all([getDoc(doc(db,"limits",user.uid+"_"+dayKey())),getDoc(doc(db,"callfree",user.uid))]);
+  lim=l.exists()?{day:dayKey(),likes:l.data().likes||[],chats:l.data().chats||[]}:{day:dayKey(),likes:[],chats:[]};
+  freeUsed=c.exists()?c.data().used:0;limLoaded=true;
+ }catch(e){}
+}
+function limitSheet(title,msg){
+ closeSheet();const el=document.createElement("div");el.id="sheet";
+ el.innerHTML=`<div class="sheetbox"><h3 style="margin-top:0">${esc(title)}</h3><p>${esc(msg)}</p><button class="btn" onclick="closeSheet();go('me');openPrem()">★ Go Premium</button><button class="btn g" onclick="closeSheet()">Maybe later</button></div>`;
+ el.onclick=e=>{if(e.target==el)closeSheet()};document.body.appendChild(el);
+}
+async function sendLike(uid){
+ if(!limLoaded)await loadLimits();
+ const prem=isPremium(),cur=limNow();
+ if(!prem&&!cur.likes.includes(uid)&&cur.likes.length>=FREE_MAX){limitSheet("Daily like limit reached","Free accounts can like up to "+FREE_MAX+" people a day. Your limit resets at midnight (Bangladesh time). Premium has no limit.");return false}
+ const b=writeBatch(db);
+ b.set(doc(db,"likes",user.uid+"_"+uid),{from:user.uid,to:uid,createdAt:serverTimestamp()});
+ if(!prem)b.set(doc(db,"limits",user.uid+"_"+cur.day),{likes:[...new Set([...cur.likes,uid])],chats:cur.chats});
+ await b.commit();
+ if(!prem&&!cur.likes.includes(uid))cur.likes.push(uid);
+ return true;
+}
+const limNote=()=>isPremium()?"":`<div class="mu" style="text-align:center;margin-bottom:8px">${likesLeft()} likes and ${chatsLeft()} new chats left today</div>`;
+const callNote=()=>isPremium()?"":`<div class="mu" style="text-align:center;margin:-4px 0 10px">${freeUsed<FREE_CALLS?(FREE_CALLS-freeUsed)+" free call"+(FREE_CALLS-freeUsed>1?"s":"")+" left. After that, calls need Premium.":"Free calls finished. Go Premium to call."}</div>`;
+const theme=()=>{try{return localStorage.getItem("limich_theme")||"light"}catch(e){return"light"}};
+function setTheme(t){try{localStorage.setItem("limich_theme",t)}catch(e){}document.documentElement.setAttribute("data-theme",t);render()}
+let meSub="",profCache={},iLiked=new Set(),iMatched=new Set(),stories=null,sv=null,saved=new Set(),cmtCount={},postPics=[],savedList=null;
 const SMOKE=["Non-smoker","Social smoker","Smoker"],DRINK=["Non-drinker","Social drinker","Drinker"];
 const H='<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>',CB='<path d="M4 4h16v12H8l-4 4z"/>';
 const ic=(p,f)=>`<svg viewBox="0 0 24 24"${f?' style="fill:var(--pk)"':''}>${p}</svg>`;
@@ -190,6 +223,7 @@ function meView(){
  if(premView)return premiumView();
  if(meSub=="settings")return settingsView();
  if(meSub=="preview")return previewView();
+ if(meSub=="saved")return savedView();
  const m=profile,st=meStats(m),nx=nextStep(st),prem=isPremium(),gal=galCache[user.uid]||[];
  const chip=(key,label,val,type)=>`<button class="qchip ${val?"":"empty"}" onclick="editField('${key}','${label}','${type||""}')">${val?esc(val):label+" +"}</button>`;
  const slots=[m.photo,...gal].filter(Boolean);
@@ -207,7 +241,9 @@ function meView(){
  ${premBlock()}
  <button class="btn" onclick="startEdit()">Edit profile</button>`}
 function settingsView(){
- return `<button class="btn g" style="margin-top:0" onclick="meBack()">← Back</button><h3>Settings</h3><div class="card"><div class="drow"><span class="mu">Email</span><b style="word-break:break-all">${esc(user.email)}</b></div></div>${premBlock()}${notifBtn()}${installBtn()}${profile.isAdmin?`<button class="btn g" onclick="openAdmin()">Admin panel</button>`:""}<button class="btn g" onclick="togglePol()">Policy ${showPol?"▲":"▼"}</button>${showPol?policy():""}<button class="btn g" style="margin-top:22px" onclick="logout()">Log out</button>`}
+ return `<button class="btn g" style="margin-top:0" onclick="meBack()">← Back</button><h3>Settings</h3><div class="card"><div class="drow"><span class="mu">Email</span><b style="word-break:break-all">${esc(user.email)}</b></div></div><div class="card"><b>Appearance</b><div class="two" style="margin-top:8px"><button class="btn ${theme()=="light"?"":"g"}" style="margin:0" onclick="setTheme('light')">Light</button><button class="btn ${theme()=="dark"?"":"g"}" style="margin:0" onclick="setTheme('dark')">Dark</button></div></div>
+ ${isPremium()?"":`<div class="card"><b>Free plan today</b><div class="drow"><span class="mu">Likes</span><b>${limNow().likes.length} / ${FREE_MAX}</b></div><div class="drow"><span class="mu">New chats</span><b>${limNow().chats.length} / ${FREE_MAX}</b></div><div class="drow"><span class="mu">Free calls used</span><b>${freeUsed} / ${FREE_CALLS}</b></div><p class="mu" style="margin:8px 0 0">Resets at midnight (Bangladesh time). Premium has no limits.</p></div>`}
+ ${premBlock()}<button class="btn g" onclick="openSaved()">Saved posts</button>${notifBtn()}${installBtn()}${profile.isAdmin?`<button class="btn g" onclick="openAdmin()">Admin panel</button>`:""}<button class="btn g" onclick="togglePol()">Policy ${showPol?"▲":"▼"}</button>${showPol?policy():""}<button class="btn g" style="margin-top:22px" onclick="logout()">Log out</button>`}
 function previewView(){
  const m=profile,L=m.likes||[],info=[m.job,m.education,m.height?m.height+" cm":""].filter(Boolean);
  return `<button class="btn g" style="margin-top:0" onclick="meBack()">← Back</button><div class="mu" style="text-align:center;margin:8px 0">This is how others see you</div><div class="card big">${galHtml(m.photo,galCache[user.uid])||av(m)}<h2 style="margin:8px 0 2px">${esc(m.name)}, ${calcAge(m.dob)}</h2><div class="mu">${esc(m.location)}${m.religion?" · "+esc(m.religion):""}</div>${info.length?`<div class="mu">${info.map(esc).join(" · ")}</div>`:""}<p>${esc(m.bio)}</p>${L.map(l=>`<span class="tag">${esc(l)}</span>`).join("")}</div>`}
@@ -237,35 +273,113 @@ async function loadHome(more){
   const add=s.docs.map(d=>({id:d.id,likes:[],...d.data()})).filter(p=>p.uid==user.uid||profile.isAdmin||!(hidden.has("post_"+p.id)||hidden.has("user_"+p.uid)));
   profCache[user.uid]=profile;
   await Promise.all([...new Set(add.map(p=>p.uid))].filter(u=>!(u in profCache)).map(async u=>{try{const q=await getDoc(doc(db,"profiles",u));profCache[u]=q.exists()?q.data():null}catch(e){profCache[u]=null}}));
+  await Promise.all(add.map(p=>getCountFromServer(collection(db,"posts",p.id,"comments")).then(r=>{cmtCount[p.id]=r.data().count}).catch(()=>{})));
   posts=more&&posts?[...posts,...add]:add;
  }catch(e){toast(friendly(e));posts=posts||[]}
  if(tab=="home")render();
+ if(!more)loadStories();
 }
 async function loadMyLinks(){
- try{const [ls,ms]=await Promise.all([getDocs(query(collection(db,"likes"),where("from","==",user.uid))),getDocs(query(collection(db,"matches"),where("users","array-contains",user.uid)))]);
-  iLiked=new Set(ls.docs.map(d=>d.data().to));iMatched=new Set(ms.docs.map(d=>d.data().users.find(x=>x!=user.uid)))}catch(e){}
+ try{const [ls,ms,bs,sv2]=await Promise.all([getDocs(query(collection(db,"likes"),where("from","==",user.uid))),getDocs(query(collection(db,"matches"),where("users","array-contains",user.uid))),getDocs(query(collection(db,"blocks"),where("by","==",user.uid))),getDocs(collection(db,"users",user.uid,"saved"))]);
+  iLiked=new Set(ls.docs.map(d=>d.data().to));iMatched=new Set(ms.docs.map(d=>d.data().users.find(x=>x!=user.uid)));myBlocks=new Set(bs.docs.map(d=>d.data().target));saved=new Set(sv2.docs.map(d=>d.id))}catch(e){}
 }
 function ago(ts){const t=ts&&ts.toMillis?ts.toMillis():Date.now(),x=Math.max(1,Math.floor((Date.now()-t)/1000));if(x<60)return "Just now";if(x<3600)return Math.floor(x/60)+" min ago";if(x<86400)return Math.floor(x/3600)+" h ago";return Math.floor(x/86400)+" d ago"}
+const SHARE='<path d="M22 3L2 11l7 3 3 7z"/><path d="M22 3L9 14"/>',BOOK='<path d="M6 3h12v18l-6-4-6 4z"/>',MENU='<path d="M4 8h16M4 16h16"/>';
+const findPost=id=>(posts||[]).find(x=>x.id==id);
+
+/* ---------- stories ---------- */
+const getSSeen=()=>{try{return JSON.parse(localStorage.getItem("limich_sseen")||"{}")}catch(e){return{}}};
+function setSSeen(id){try{const o=getSSeen();o[id]=1;localStorage.setItem("limich_sseen",JSON.stringify(o))}catch(e){}}
+async function loadStories(){
+ try{
+  const cut=Timestamp.fromMillis(Date.now()-864e5);
+  const s=await getDocs(query(collection(db,"stories"),where("createdAt",">",cut),orderBy("createdAt","desc"),limit(60)));
+  const by={};
+  s.docs.map(d=>({id:d.id,...d.data()})).reverse().forEach(x=>{if(x.uid!=user.uid&&(hidden.has("user_"+x.uid)||myBlocks.has(x.uid)))return;(by[x.uid]=by[x.uid]||{uid:x.uid,name:x.name,thumb:x.thumb,items:[]}).items.push(x)});
+  const seen=getSSeen();
+  stories=Object.values(by).map(g=>({...g,seen:g.items.every(i=>seen[i.id])}));
+  stories.sort((a,b)=>((b.uid==user.uid)-(a.uid==user.uid))||(a.seen-b.seen));
+ }catch(e){stories=stories||[]}
+ if(tab=="home"&&!sv)render();
+}
+function storiesBar(){
+ const L=stories||[],mine=L.find(g=>g.uid==user.uid),others=L.filter(g=>g.uid!=user.uid);
+ const me=`<div class="stitem" onclick="${mine?`openStory('${user.uid}')`:"addStory()"}"><div class="stav ${mine?"ring"+(mine.seen?" seen":""):""}">${av(profile)}<span class="stplus" onclick="event.stopPropagation();addStory()">+</span></div><div class="stname">Your story</div></div>`;
+ return `<div class="strow">${me}${others.map(g=>`<div class="stitem" onclick="openStory('${g.uid}')"><div class="stav ring ${g.seen?"seen":""}">${av(g)}</div><div class="stname">${esc((g.name||"").split(" ")[0])}</div></div>`).join("")}</div>`;
+}
+function addStory(){
+ const i=document.createElement("input");i.type="file";i.accept="image/*";
+ i.onchange=()=>{const f=i.files[0];if(!f)return;resizeImg(f,720,.7,async d=>{try{await addDoc(collection(db,"stories"),{uid:user.uid,name:profile.name,thumb:profile.thumb||"",img:d,createdAt:serverTimestamp()});toast("Story added");loadStories()}catch(e){toast(friendly(e))}})};
+ i.click();
+}
+function openStory(uid){
+ const L=stories||[],start=L.findIndex(g=>g.uid==uid);if(start<0)return;
+ closeStory();sv={groups:L.slice(start),gi:0,ii:0,t:null};
+ const el=document.createElement("div");el.id="story";document.body.appendChild(el);drawStory();
+}
+function drawStory(){
+ const el=$("#story");if(!el||!sv)return;
+ const g=sv.groups[sv.gi],it=g.items[sv.ii];setSSeen(it.id);
+ el.innerHTML=`<div class="sbars">${g.items.map((_,i)=>`<span class="sbar"><i class="${i<sv.ii?"done":i==sv.ii?"run":""}"></i></span>`).join("")}</div><div class="shead">${av({name:g.name,thumb:g.thumb})}<b>${esc(g.name)}</b><span style="opacity:.8;font-size:13px">${ago(it.createdAt)}</span><span style="flex:1"></span>${g.uid==user.uid||profile.isAdmin?`<button class="sx" onclick="delStory('${it.id}')">Delete</button>`:`<button class="sx" onclick="reportUser('${g.uid}')">Report</button>`}<button class="sx" aria-label="Close" onclick="closeStory()">✕</button></div><img class="simg" src="${it.img}" alt=""><div class="stap l" onclick="prevStory()"></div><div class="stap r" onclick="nextStory()"></div>`;
+ clearTimeout(sv.t);sv.t=setTimeout(nextStory,5000);
+}
+function nextStory(){if(!sv)return;const g=sv.groups[sv.gi];if(sv.ii<g.items.length-1)sv.ii++;else if(sv.gi<sv.groups.length-1){sv.gi++;sv.ii=0}else return closeStory();drawStory()}
+function prevStory(){if(!sv)return;if(sv.ii>0)sv.ii--;else if(sv.gi>0){sv.gi--;sv.ii=0}drawStory()}
+function closeStory(){if(sv){clearTimeout(sv.t);sv=null}const e=$("#story");if(e)e.remove();const seen=getSSeen();(stories||[]).forEach(g=>g.seen=g.items.every(i=>seen[i.id]));if(tab=="home")render()}
+async function delStory(id){if(!confirm("Delete this story?"))return;try{await deleteDoc(doc(db,"stories",id))}catch(e){toast(friendly(e))}closeStory();loadStories()}
+
+/* ---------- feed ---------- */
 function homeView(){
- if(posts===null)return loading();
- if(!posts.length)return `<div class="card big"><p>No posts yet. Be the first to post!</p><button class="btn" onclick="go('create')">Create post</button></div>`;
- return posts.map(postHtml).join("")+(postsMore?`<button class="btn g" onclick="loadHome(true)">Load more</button>`:"");
+ if(posts===null)return storiesBar()+loading();
+ return storiesBar()+(posts.length?posts.map(postHtml).join("")+(postsMore?`<button class="btn g" onclick="loadHome(true)">Load more</button>`:""):`<div class="card big"><p>No posts yet. Be the first to post!</p><button class="btn" onclick="go('create')">Create post</button></div>`);
 }
 function postHtml(p){
- const a=profCache[p.uid]||{},liked=(p.likes||[]).includes(user.uid),mine=p.uid==user.uid,g=a.gender;
- const badge=a.dob?`<span class="abadge ${g=="Female"?"f":g=="Male"?"m":"o"}">${g=="Female"?"♀":g=="Male"?"♂":"⚥"} ${calcAge(a.dob)}</span>`:"";
- const hi=mine?"":iMatched.has(p.uid)?`<button class="sayhi" onclick="go('msg')">Message</button>`:iLiked.has(p.uid)?`<span class="sayhi done">Hi sent ✓</span>`:`<button class="sayhi" onclick="sayHi('${p.uid}')">Say Hi</button>`;
- const own=mine||profile.isAdmin;
- return `<div class="pst"><div class="pav" onclick="viewUser('${p.uid}')">${av({name:p.name,thumb:a.thumb||p.thumb})}${badge}</div><div class="pbody"><div class="phead"><div style="min-width:0"><b class="pname" onclick="viewUser('${p.uid}')">${esc(a.name||p.name)}</b><div class="mu">${ago(p.createdAt)}</div></div><button class="pmore" onclick="${own?`delPost('${p.id}')`:`reportPost('${p.id}','${p.uid}')`}">${own?"Delete":"Report"}</button></div>${p.text?`<p class="ptext">${esc(p.text)}</p>`:""}${p.img?`<img class="pimg2" src="${p.img}" alt="" onclick="viewPost('${p.id}')">`:""}<div class="pact">${hi}<span style="flex:1"></span><button aria-label="Like" onclick="likePost('${p.id}')">${ic(H,liked)} ${(p.likes||[]).length}</button><button aria-label="Comments" onclick="toggleC('${p.id}')">${ic(CB)} ${cmts[p.id]?cmts[p.id].length:""}</button></div>${openC[p.id]?commentBox(p.id):""}</div></div>`}
+ const a=profCache[p.uid]||{},g=a.gender,liked=(p.likes||[]).includes(user.uid),mine=p.uid==user.uid,imgs=[p.img,...(p.imgs||[])].filter(Boolean);
+ const hasSt=(stories||[]).some(x=>x.uid==p.uid),name=esc(a.name||p.name);
+ const pill=a.dob?`<span class="agepill ${g=="Female"?"f":g=="Male"?"m":"o"}">${g=="Female"?"♀":g=="Male"?"♂":"⚥"} ${calcAge(a.dob)}</span>`:"";
+ const hi=mine?"":iMatched.has(p.uid)?`<button class="sayhi sm" onclick="go('msg')">Message</button>`:iLiked.has(p.uid)?`<span class="sayhi sm done">Hi sent ✓</span>`:`<button class="sayhi sm" onclick="sayHi('${p.uid}')">Say Hi</button>`;
+ const n=cmtCount[p.id]!==undefined?cmtCount[p.id]:(cmts[p.id]?cmts[p.id].length:0);
+ const media=imgs.length?`<div class="igmedia" ondblclick="likeOnce('${p.id}')"><div class="pcar" onscroll="carDots(this)">${imgs.map((src,i)=>`<img src="${src}" alt="" onclick="viewPost('${p.id}',${i})">`).join("")}</div>${imgs.length>1?`<div class="dots">${imgs.map((_,i)=>`<i class="${i?"":"on"}"></i>`).join("")}</div>`:""}</div>`:(p.text?`<div class="igtext">${esc(p.text)}</div>`:"");
+ return `<article class="ig"><div class="ighead"><div class="igav ${hasSt?"ring":""}" onclick="${hasSt?`openStory('${p.uid}')`:`viewUser('${p.uid}')`}">${av({name:p.name,thumb:a.thumb||p.thumb})}</div><div class="igtxt" onclick="viewUser('${p.uid}')"><b>${name}</b>${pill}<div class="mu">${a.location?esc(a.location)+" · ":""}${ago(p.createdAt)}</div></div>${hi}<button class="igmenu" aria-label="More options" onclick="postMenu('${p.id}')">${ic(MENU)}</button></div>${media}<div class="igacts"><button aria-label="Like" onclick="likePost('${p.id}')">${ic(H,liked)} ${(p.likes||[]).length}</button><button aria-label="Comments" onclick="toggleC('${p.id}')">${ic(CB)} ${n}</button><button aria-label="Share" onclick="sharePost('${p.id}')">${ic(SHARE)}</button><span style="flex:1"></span><button aria-label="Save" onclick="toggleSave('${p.id}')">${ic(BOOK,saved.has(p.id))}</button></div>${imgs.length&&p.text?`<div class="igcap"><b>${name}</b> ${esc(p.text)}</div>`:""}${n>0&&!openC[p.id]?`<button class="igview" onclick="toggleC('${p.id}')">View all ${n} comment${n>1?"s":""}</button>`:""}${openC[p.id]?`<div class="cmbox">${commentBox(p.id)}</div>`:""}</article>`;
+}
+function carDots(el){const i=Math.round(el.scrollLeft/el.clientWidth);el.parentNode.querySelectorAll(".dots i").forEach((x,k)=>x.className=k==i?"on":"")}
+function likeOnce(id){const p=findPost(id);if(p&&!(p.likes||[]).includes(user.uid))likePost(id)}
+async function sharePost(id){
+ const p=findPost(id),data={title:"LIMICH",text:(p&&p.text)||"Check this out on LIMICH",url:location.origin+location.pathname};
+ try{if(navigator.share)await navigator.share(data);else{await navigator.clipboard.writeText(data.url);toast("Link copied")}}catch(e){}
+}
+async function toggleSave(id){
+ const r=doc(db,"users",user.uid,"saved",id);
+ try{if(saved.has(id)){await deleteDoc(r);saved.delete(id)}else{await setDoc(r,{at:serverTimestamp()});saved.add(id);toast("Saved")}}catch(e){toast(friendly(e))}
+ render();
+}
+function postMenu(id){
+ const p=findPost(id);if(!p)return;const mine=p.uid==user.uid;closeSheet();
+ const el=document.createElement("div");el.id="sheet";
+ el.innerHTML=`<div class="sheetbox"><button class="btn g" style="margin-top:0" onclick="closeSheet();viewUser('${p.uid}')">View profile</button>${mine?"":`<button class="btn g" onclick="closeSheet();sayHi('${p.uid}')">Say Hi</button>`}<button class="btn g" onclick="closeSheet();sharePost('${id}')">Share</button>${(mine||profile.isAdmin)?`<button class="btn g" onclick="closeSheet();delPost('${id}')">Delete post</button>`:`<button class="btn g" onclick="closeSheet();reportPost('${id}','${p.uid}')">Report post</button>`}<button class="btn" onclick="closeSheet()">Cancel</button></div>`;
+ el.onclick=e=>{if(e.target==el)closeSheet()};document.body.appendChild(el);
+}
+async function openSaved(){
+ meSub="saved";savedList=null;render();
+ try{const docs=await Promise.all([...saved].slice(0,30).map(id=>getDoc(doc(db,"posts",id)).catch(()=>null)));savedList=docs.filter(d=>d&&d.exists()).map(d=>({id:d.id,...d.data()}))}catch(e){savedList=[]}
+ if(meSub=="saved")render();
+}
+function savedView(){
+ const top=`<button class="btn g" style="margin-top:0" onclick="meSettings()">← Back</button><h3>Saved posts</h3>`;
+ if(savedList===null)return top+loading();
+ if(!savedList.length)return top+`<div class="card big mu">Nothing saved yet. Tap the bookmark on a post.</div>`;
+ return top+savedList.map(p=>`<div class="card row">${p.img?`<img src="${p.img}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:10px">`:""}<div style="flex:1;min-width:0"><b>${esc(p.name)}</b><div class="mu" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((p.text||"Photo post").slice(0,60))}</div></div><button class="link" onclick="unsave('${p.id}')">Remove</button></div>`).join("");
+}
+async function unsave(id){try{await deleteDoc(doc(db,"users",user.uid,"saved",id));saved.delete(id);savedList=(savedList||[]).filter(p=>p.id!=id)}catch(e){toast(friendly(e))}render()}
 async function sayHi(uid){
  try{
-  await setDoc(doc(db,"likes",user.uid+"_"+uid),{from:user.uid,to:uid,createdAt:serverTimestamp()});iLiked.add(uid);
+  if(!await sendLike(uid))return;iLiked.add(uid);
   const back=await getDoc(doc(db,"likes",uid+"_"+user.uid));
   if(back.exists()){const users=[user.uid,uid].sort();await setDoc(doc(db,"matches",users.join("_")),{users,createdAt:serverTimestamp()});iMatched.add(uid);toast("It is a match!")}else toast("Hi sent!");
  }catch(e){toast(e.code=="permission-denied"?"You already said hi":friendly(e))}
  render();
 }
-function viewPost(id){const p=posts.find(x=>x.id==id);if(!p||!p.img)return;const e=document.createElement("div");e.id="lbox";e.onclick=()=>e.remove();e.innerHTML=`<img src="${p.img}" alt="">`;document.body.appendChild(e)}
+function viewPost(id,i){const p=findPost(id);if(!p)return;const src=[p.img,...(p.imgs||[])].filter(Boolean)[i||0];if(!src)return;const e=document.createElement("div");e.id="lbox";e.onclick=()=>e.remove();e.innerHTML=`<img src="${src}" alt="">`;document.body.appendChild(e)}
 async function viewUser(uid){
  const a=profCache[uid];if(!a)return;closeSheet();
  const info=[a.job,a.education,a.height?a.height+" cm":""].filter(Boolean),box=document.createElement("div");box.id="sheet";
@@ -276,18 +390,22 @@ async function viewUser(uid){
 async function likePost(id){const p=posts.find(x=>x.id==id),liked=p.likes.includes(user.uid);try{await updateDoc(doc(db,"posts",id),{likes:liked?arrayRemove(user.uid):arrayUnion(user.uid)});p.likes=liked?p.likes.filter(x=>x!=user.uid):[...p.likes,user.uid]}catch(e){toast(friendly(e))}render()}
 async function delPost(id){if(!confirm("Delete this post?"))return;try{await deleteDoc(doc(db,"posts",id));posts=posts.filter(x=>x.id!=id)}catch(e){toast(friendly(e))}render()}
 async function toggleC(id){openC[id]=!openC[id];render();if(openC[id]&&!cmts[id])await loadComments(id)}
-async function loadComments(id){try{const s=await getDocs(query(collection(db,"posts",id,"comments"),orderBy("createdAt"),limit(50)));cmts[id]=s.docs.map(d=>({id:d.id,...d.data()}))}catch(e){toast(friendly(e));cmts[id]=[]}render()}
+async function loadComments(id){try{const s=await getDocs(query(collection(db,"posts",id,"comments"),orderBy("createdAt"),limit(50)));cmts[id]=s.docs.map(d=>({id:d.id,...d.data()}));cmtCount[id]=cmts[id].length}catch(e){toast(friendly(e));cmts[id]=[]}render()}
 function commentBox(id){return `<div style="margin-top:8px">${(cmts[id]||[]).map(c=>`<div class="cm"><b>${esc(c.name)}</b> ${esc(c.text)}</div>`).join("")}<div class="row"><input id="ci_${id}" maxlength="300" placeholder="Write a comment" style="margin:6px 0" onkeydown="if(event.key=='Enter')addComment('${id}')"><button class="btn" style="width:auto;margin:0" onclick="addComment('${id}')">Post</button></div></div>`}
 async function addComment(id){const el=$("#ci_"+id),text=el.value.trim();if(!text)return;if(blocked("comment",text))return;try{await addDoc(collection(db,"posts",id,"comments"),{uid:user.uid,name:profile.name,text,createdAt:serverTimestamp()});await loadComments(id)}catch(e){toast(friendly(e))}}
 
 /* ---------- create ---------- */
-function createView(){return `<div class="card"><label>Write something</label><textarea id="ct" rows="4" maxlength="500" placeholder="What is on your mind?"></textarea><label>Photo</label><input type="file" accept="image/*" onchange="pickPost(this)"><img id="pp" alt="" style="display:none;width:100%;border-radius:12px;margin-bottom:10px"><button class="btn" onclick="submitPost()">Post</button></div>`}
-function pickPost(el){const f=el.files[0];if(!f)return;resizeImg(f,600,.65,d=>{postImg=d;const p=$("#pp");p.src=d;p.style.display="block"})}
+const MAX_POST_PICS=4;
+function postPicsHtml(){return postPics.map((p,i)=>`<div class="pslot"><img src="${p}" alt=""><button class="px" aria-label="Remove photo" onclick="rmPostPic(${i})">✕</button></div>`).join("")+(postPics.length<MAX_POST_PICS?`<div class="pslot padd" onclick="document.getElementById('ppfile').click()">+</div>`:"")}
+function createView(){return `<div class="card"><label>Write something</label><textarea id="ct" rows="4" maxlength="500" placeholder="What is on your mind?"></textarea><label>Photos (up to ${MAX_POST_PICS})</label><div id="pgrid2" class="pgrid">${postPicsHtml()}</div><input id="ppfile" type="file" accept="image/*" multiple hidden onchange="pickPost(this)"><button class="btn" onclick="submitPost()">Post</button></div>`}
+function refreshPostPics(){const g=$("#pgrid2");if(g)g.innerHTML=postPicsHtml()}
+function pickPost(el){const files=[...el.files].slice(0,MAX_POST_PICS-postPics.length);el.value="";files.forEach(f=>resizeImg(f,600,.65,d=>{if(postPics.length<MAX_POST_PICS){postPics.push(d);refreshPostPics()}}))}
+function rmPostPic(i){postPics.splice(i,1);refreshPostPics()}
 async function submitPost(){
- if(busy)return;const text=$("#ct").value.trim();if(!text&&!postImg)return toast("Write something or add a photo");
+ if(busy)return;const text=$("#ct").value.trim();if(!text&&!postPics.length)return toast("Write something or add a photo");
  if(blocked("post",text))return;
  busy=true;
- try{await addDoc(collection(db,"posts"),{uid:user.uid,name:profile.name,thumb:profile.thumb||"",text,img:postImg,likes:[],createdAt:serverTimestamp()});postImg="";toast("Posted");busy=false;go("home");return}catch(e){toast(friendly(e))}
+ try{await addDoc(collection(db,"posts"),{uid:user.uid,name:profile.name,thumb:profile.thumb||"",text,img:postPics[0]||"",imgs:postPics.slice(1),likes:[],createdAt:serverTimestamp()});postPics=[];toast("Posted");busy=false;go("home");return}catch(e){toast(friendly(e))}
  busy=false;
 }
 
@@ -321,7 +439,7 @@ async function loadMatch(){
  }catch(e){toast(friendly(e));cands=[]}
  if(tab=="match")render();
 }
-function matchView(){if(cands!==null)return likesYouCard()+matchCore();return loading()}
+function matchView(){if(cands!==null)return limNote()+likesYouCard()+matchCore();return loading()}
 function matchCore(){
  if(cands===null)return loading();
  if(!cands.length)return `<div class="card big"><p>No more profiles right now.<br><span class="mu">Check back later, or change your age preference or want gender in the Me tab.</span></p><button class="btn g" onclick="resetPass()">Start over</button></div>`;
@@ -337,7 +455,7 @@ async function swipe(id,like){
  const p=cands.find(x=>x.id==id);cands=cands.filter(x=>x.id!=id);
  if(!like){addPass(id);render();return}
  try{
-  await setDoc(doc(db,"likes",user.uid+"_"+id),{from:user.uid,to:id,createdAt:serverTimestamp()});
+  if(!await sendLike(id)){cands.unshift(p);render();return}
   const back=await getDoc(doc(db,"likes",id+"_"+user.uid));
   if(back.exists()){const users=[user.uid,id].sort();await setDoc(doc(db,"matches",users.join("_")),{users,createdAt:serverTimestamp()});toast("It is a match! "+p.name+" likes you too")}
  }catch(e){toast(friendly(e))}
@@ -355,10 +473,10 @@ async function loadMsgs(){
  if(tab=="msg"&&!chatId)render();
 }
 function msgView(){
- if(chatId&&chatWith)return `<div class="row" style="margin-bottom:10px"><button class="link" onclick="closeChat()">← Back</button><div style="flex:1;text-align:center"><b>${esc(chatWith.p.name)}</b></div><button class="link" onclick="reportUser('${chatWith.other}')">Report</button><button class="link" onclick="blockUser()">Block</button></div><div class="callbar"><button class="btn g callb" onclick="startCall('voice')">${ic(PHONE)} Voice call</button><button class="btn g callb" onclick="startCall('video')">${ic(VIDEO)} Video call</button></div>${isPremium()?"":`<div class="mu" style="text-align:center;margin:-4px 0 10px">Calls are for Premium members</div>`}<div id="msgs" class="msgs">${chatHtml}</div><div class="row"><input id="mi" maxlength="1000" placeholder="Type a message" style="margin:0" onkeydown="if(event.key=='Enter')sendMsg()"><button class="btn" style="width:auto;margin:0" onclick="sendMsg()">Send</button></div>`;
+ if(chatId&&chatWith)return `<div class="row" style="margin-bottom:10px"><button class="link" onclick="closeChat()">← Back</button><div style="flex:1;text-align:center"><b>${esc(chatWith.p.name)}</b></div><button class="link" onclick="reportUser('${chatWith.other}')">Report</button><button class="link" onclick="blockUser()">Block</button></div><div class="callbar"><button class="btn g callb" onclick="startCall('voice')">${ic(PHONE)} Voice call</button><button class="btn g callb" onclick="startCall('video')">${ic(VIDEO)} Video call</button></div>${callNote()}<div id="msgs" class="msgs">${chatHtml}</div><div class="row"><input id="mi" maxlength="1000" placeholder="Type a message" style="margin:0" onkeydown="if(event.key=='Enter')sendMsg()"><button class="btn" style="width:auto;margin:0" onclick="sendMsg()">Send</button></div>`;
  if(matches===null)return loading();
  if(!matches.length)return `<div class="card big"><p>No matches yet. Go to the Match tab and like some profiles!</p><button class="btn" onclick="go('match')">Find matches</button></div>`;
- return matches.slice().sort((x,y)=>((lastMsg[y.id]&&lastMsg[y.id].ts)||0)-((lastMsg[x.id]&&lastMsg[x.id].ts)||0)).map(m=>{const lm=lastMsg[m.id],un=unread.has(m.id);return `<div class="card row" onclick="openChat('${m.id}')" style="cursor:pointer">${av(m.p)}<div style="flex:1;min-width:0"><b>${esc(m.p.name)}</b><div class="mu" style="${un?"font-weight:bold;color:var(--tx)":""};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${lm?(lm.from==user.uid?"You: ":"")+esc(lm.text.slice(0,50)):(un?"New match! Say hi":"Tap to chat")}</div></div>${un?'<span class="udot"></span>':""}</div>`}).join("")}
+ return limNote()+matches.slice().sort((x,y)=>((lastMsg[y.id]&&lastMsg[y.id].ts)||0)-((lastMsg[x.id]&&lastMsg[x.id].ts)||0)).map(m=>{const lm=lastMsg[m.id],un=unread.has(m.id);return `<div class="card row" onclick="openChat('${m.id}')" style="cursor:pointer">${av(m.p)}<div style="flex:1;min-width:0"><b>${esc(m.p.name)}</b><div class="mu" style="${un?"font-weight:bold;color:var(--tx)":""};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${lm?(lm.from==user.uid?"You: ":"")+esc(lm.text.slice(0,50)):(un?"New match! Say hi":"Tap to chat")}</div></div>${un?'<span class="udot"></span>':""}</div>`}).join("")}
 function openChat(mid){
  chatWith=matches.find(m=>m.id==mid);chatId=mid;chatHtml="";markSeen(mid);render();
  unsub=onSnapshot(query(collection(db,"matches",mid,"messages"),orderBy("createdAt"),limit(200)),s=>{
@@ -369,8 +487,16 @@ function openChat(mid){
 function stopChat(){if(unsub){unsub();unsub=null}}
 function closeChat(){stopChat();chatId=null;chatWith=null;render();loadMsgs()}
 async function sendMsg(){
- const el=$("#mi"),text=el.value.trim();if(!text)return;if(blocked("message",text))return;el.value="";
- try{await addDoc(collection(db,"matches",chatId,"messages"),{from:user.uid,text,createdAt:serverTimestamp()})}catch(e){toast(friendly(e));el.value=text}
+ const el=$("#mi"),text=el.value.trim();if(!text)return;if(blocked("message",text))return;
+ if(!limLoaded)await loadLimits();
+ const other=chatWith.other,prem=isPremium(),cur=limNow(),isNew=!prem&&!cur.chats.includes(other);
+ if(isNew&&cur.chats.length>=FREE_MAX){limitSheet("Daily chat limit reached","Free accounts can message up to "+FREE_MAX+" people a day. Your limit resets at midnight (Bangladesh time). Premium has no limit.");return}
+ el.value="";
+ try{
+  const msg={from:user.uid,text,createdAt:serverTimestamp()},mref=doc(collection(db,"matches",chatId,"messages"));
+  if(isNew){const b=writeBatch(db);b.set(mref,msg);b.set(doc(db,"limits",user.uid+"_"+cur.day),{likes:cur.likes,chats:[...cur.chats,other]});await b.commit();cur.chats.push(other)}
+  else await setDoc(mref,msg);
+ }catch(e){toast(friendly(e));el.value=text;loadLimits()}
 }
 async function blockUser(){
  if(!confirm("Block "+chatWith.p.name+"? You will not see each other again."))return;
@@ -541,6 +667,7 @@ const PHONE='<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2
 const ICE=[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},...(CFG.turn||[])];
 let call=null,incoming=null,ringT=null,ringCtx=null;
 function watchExtras(){
+ loadLimits();
  // premium: admin approve korle sathe sathe chalu hoy
  premW=onSnapshot(doc(db,"premium",user.uid),s=>{
   const was=isPremium();premiumUntil=s.exists()?s.data().until.toMillis():null;
@@ -614,7 +741,8 @@ function onConnected(){
 }
 async function startCall(type){
  if(call||incoming)return toast("You are already in a call");
- if(!isPremium()){toast("Calls are for Premium members");go("me");openPrem();return}
+ if(!limLoaded)await loadLimits();
+ if(!isPremium()&&freeUsed>=FREE_CALLS){limitSheet("Free calls finished","Your "+FREE_CALLS+" free calls are used. Go Premium to keep calling.");return}
  if(!window.RTCPeerConnection||!navigator.mediaDevices)return toast("Calls are not supported on this browser");
  const mid=chatId,other=chatWith.other,name=chatWith.p.name;
  try{
@@ -623,7 +751,10 @@ async function startCall(type){
   const pc=call.pc=makePc(stream);
   showCallUI("Calling...");
   const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-  const ref=await addDoc(collection(db,"calls"),{mid,from:user.uid,to:other,type,status:"ringing",offer:{type:offer.type,sdp:offer.sdp},createdAt:serverTimestamp()});
+  const ref=doc(collection(db,"calls")),cb=writeBatch(db),prem=isPremium();
+  cb.set(ref,{mid,from:user.uid,to:other,type,status:"ringing",offer:{type:offer.type,sdp:offer.sdp},createdAt:serverTimestamp()});
+  if(!prem)cb.set(doc(db,"callfree",user.uid),{used:freeUsed+1});
+  await cb.commit();if(!prem)freeUsed++;
   call.id=ref.id;hookIce(ref.id);
   call.unsubs.push(onSnapshot(ref,s=>{
    const d=s.data();if(!d||!call||call.id!=ref.id)return;
@@ -668,4 +799,4 @@ async function installApp(){if(!deferredPrompt)return;deferredPrompt.prompt();tr
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;if((!user&&view=="landing")||(user&&profile&&tab=="me"&&!edit&&!adminOpen&&!premView))render()});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 init();
-Object.assign(window,{editField,closeSheet,saveField,sayHi,viewUser,viewPost,meSettings,mePreview,meBack,googleSignIn,acceptPolicy,togglePolBox,startCall,acceptCall,declineCall,hangUp,toggleMute,toggleCam,loadHome,enableNotif,installApp,go,setView,startEdit,cancelEdit,togglePol,tl,addPics,rmPic,mainPic,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
+Object.assign(window,{setTheme,openStory,addStory,nextStory,prevStory,closeStory,delStory,carDots,likeOnce,sharePost,toggleSave,postMenu,openSaved,unsave,rmPostPic,editField,closeSheet,saveField,sayHi,viewUser,viewPost,meSettings,mePreview,meBack,googleSignIn,acceptPolicy,togglePolBox,startCall,acceptCall,declineCall,hangUp,toggleMute,toggleCam,loadHome,enableNotif,installApp,go,setView,startEdit,cancelEdit,togglePol,tl,addPics,rmPic,mainPic,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
