@@ -76,3 +76,40 @@ nav button{position:relative}
 .cbtns button{border:0;border-radius:28px;padding:14px 22px;font:inherit;font-weight:bold;color:#fff;background:rgba(255,255,255,.2);cursor:pointer}
 .cbtns .cend{background:#d4145a}
 .cbtns .cok{background:#1fa855}
+/* Me tab */
+.mehead{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.mepic{width:84px;height:104px;border-radius:14px;overflow:hidden;background:linear-gradient(135deg,var(--dk),var(--pk));display:flex;align-items:center;justify-content:center;color:#fff;font-size:36px;flex:none}
+.mepic img{width:100%;height:100%;object-fit:cover}
+.mename{flex:1;min-width:0}.mename h2{margin:0;font-size:22px}
+.mebtns{display:flex;gap:8px;align-self:flex-start}
+.rbtn{width:44px;height:44px;border-radius:50%;border:1px solid var(--ln);background:var(--card);cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--pk);font-size:20px}
+.rbtn svg{width:22px;height:22px}
+.cbanner{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--ln);border-radius:26px;padding:12px 18px;margin-bottom:12px;cursor:pointer}
+.bang{width:22px;height:22px;border-radius:50%;background:var(--pk);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:14px;flex:none}
+.cbanner.ok{cursor:default}.cbanner.ok .bang{background:#1fa855}
+.qrow{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;padding-bottom:4px}
+.qchip,.cchip{flex:none;border:1px solid var(--ln);background:var(--card);border-radius:22px;padding:10px 16px;font:inherit;font-size:14px;color:var(--tx);cursor:pointer;white-space:nowrap}
+.cchip{background:var(--ln);border-color:var(--ln)}
+.qchip.empty{color:var(--mu)}
+.redtxt{color:var(--pk);font-weight:bold}
+#sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
+.sheetbox{background:var(--card);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:18px;max-height:88vh;overflow:auto}
+#lbox{position:fixed;inset:0;z-index:60;background:#000;display:flex;align-items:center;justify-content:center}
+#lbox img{max-width:100%;max-height:100%;object-fit:contain}
+/* Home feed */
+.pst{display:flex;gap:12px;padding:16px 0;border-bottom:1px solid var(--ln)}
+.pav{position:relative;flex:none;width:56px;margin-bottom:10px;cursor:pointer}
+.abadge{position:absolute;left:50%;transform:translateX(-50%);bottom:-9px;white-space:nowrap;font-size:11px;font-weight:bold;color:#fff;padding:1px 8px;border-radius:10px}
+.abadge.f{background:#ff5c93}.abadge.m{background:#4a90e2}.abadge.o{background:#8a6ee0}
+.pbody{flex:1;min-width:0}
+.phead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.pname{font-size:17px;cursor:pointer;word-break:break-word}
+.pmore{background:none;border:0;color:var(--mu);font:inherit;font-size:13px;cursor:pointer;padding:4px 0}
+.ptext{margin:6px 0;font-size:16px;word-wrap:break-word}
+.pimg2{width:78%;aspect-ratio:3/4;object-fit:cover;border-radius:14px;display:block;margin:8px 0;cursor:pointer;background:var(--ln)}
+.pact{display:flex;align-items:center;gap:16px;margin-top:8px}
+.pact button{background:none;border:0;color:var(--mu);font:inherit;font-size:15px;cursor:pointer;display:flex;gap:6px;align-items:center;padding:0}
+.pact svg{width:26px;height:26px;stroke:var(--mu)}
+.pact svg[style]{stroke:var(--pk)}
+.pact .sayhi,.sayhi{border:1.5px solid var(--mu);color:var(--mu);background:none;border-radius:18px;padding:6px 16px;font:inherit;font-weight:bold;font-size:14px;cursor:pointer}
+.pact .sayhi.done{border-color:var(--ln);opacity:.8;cursor:default}

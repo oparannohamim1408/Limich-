@@ -10,6 +10,8 @@ let fbAuth=null,db=null,user=null,profile=null,policyOk=false,view="landing",mod
 let posts=null,openC={},cmts={},postImg="",cands=null,matches=null,chatId=null,chatWith=null,chatHtml="",unsub=null,reports=null,myBlocks=new Set(),hidden=new Set(),premiumUntil=null,likesYou=[],likesYouP=[],myPays=null,premView=false,adminTab="users",usersList=null,userQ="",openU={},badlogs=null,payments=null;
 const POLICY_V=1,HIDE=3,MIN_PICS=3,MAX_PICS=6,galCache={};
 let premW=null,payW=null,incomingW=null,msgW={},matchW=null,lastMsg={},unread=new Set(),nameCache={};
+let meSub="",profCache={},iLiked=new Set(),iMatched=new Set();
+const SMOKE=["Non-smoker","Social smoker","Smoker"],DRINK=["Non-drinker","Social drinker","Drinker"];
 const H='<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>',CB='<path d="M4 4h16v12H8l-4 4z"/>';
 const ic=(p,f)=>`<svg viewBox="0 0 24 24"${f?' style="fill:var(--pk)"':''}>${p}</svg>`;
 const TABS=[["home",ic('<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>'),"Home"],["match",ic(H),"Match"],["msg",ic(CB),"Message"],["create",ic('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),"Create"],["me",ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>'),"Me"]];
@@ -73,7 +75,7 @@ function render(){
  if(tab=="match"&&cands&&cands[0]&&cands[0].photo&&!galCache[cands[0].id]){const id=cands[0].id;loadGal(id).then(()=>{const b=$("#galbox");if(b&&cands&&cands[0]&&cands[0].id==id)b.innerHTML=galHtml(cands[0].photo,galCache[id])})}
 }
 function go(t){
- tab=t;edit=false;adminOpen=false;if(t!="msg"){stopChat();chatId=null}
+ tab=t;edit=false;adminOpen=false;meSub="";if(t!="msg"){stopChat();chatId=null}
  if(t=="match")cands=null;
  render();
  if(t=="home")loadHome();if(t=="match")loadMatch();if(t=="msg"&&!chatId)loadMsgs();
@@ -115,12 +117,14 @@ function resizeImg(file,max,q,cb){const r=new FileReader();r.onload=()=>{const i
 /* ---------- profile ---------- */
 function profileForm(){
  const m=profile||{},o=(a,v)=>a.map(x=>`<option ${x==v?"selected":""}>${x}</option>`).join("");
- return `<div class="card"><label>Photos: add ${MIN_PICS} to ${MAX_PICS}. The first photo is your main photo.</label><div id="pgrid" class="pgrid">${pgridHtml()}</div><input id="pfile" type="file" accept="image/*" multiple hidden onchange="addPics(this)"></div>
- <div class="card"><label>Name</label><input id="f_name" maxlength="50" value="${esc(m.name)}"><label>Bio</label><textarea id="f_bio" rows="3" maxlength="300">${esc(m.bio)}</textarea>
- <div class="two"><div><label>Date of birth</label><input id="f_dob" type="date" max="${maxDob()}" value="${esc(m.dob)}"></div><div><label>Location</label><input id="f_loc" maxlength="80" value="${esc(m.location)}"></div></div>
+ return `<div class="card" id="sec_photos"><label>Photos: add ${MIN_PICS} to ${MAX_PICS}. The first photo is your main photo.</label><div id="pgrid" class="pgrid">${pgridHtml()}</div><input id="pfile" type="file" accept="image/*" multiple hidden onchange="addPics(this)"></div>
+ <div class="card" id="sec_basics"><label>Name</label><input id="f_name" maxlength="50" value="${esc(m.name)}"><label>Bio</label><textarea id="f_bio" rows="3" maxlength="300">${esc(m.bio)}</textarea>
+ <div class="two"><div><label>Date of birth</label><input id="f_dob" type="date" max="${maxDob()}" value="${esc(m.dob)}"></div><div><label>Living in</label><input id="f_loc" maxlength="80" value="${esc(m.location)}"></div></div>
  <label>Religion</label><select id="f_rel">${o(["","Muslim","Hindu","Christian","Buddhist","Other"],m.religion||"")}</select>
- <label>Likes (choose as many as you like)</label>${Object.keys(LK).map(k=>`<div class="mu" style="margin:8px 0 2px"><b>${k}</b></div>`+LK[k].map(v=>`<span class="chip ${sel.includes(v)?"on":""}" data-v="${v}" onclick="tl(this)">${v}</span>`).join("")).join("")}<div style="height:10px"></div>
- <div class="two"><div><label>Age preference: min</label><input id="f_pmin" type="number" min="18" value="${m.prefMin||18}"></div><div><label>max</label><input id="f_pmax" type="number" value="${m.prefMax||40}"></div></div>
+ <div class="two"><div><label>Height (cm)</label><input id="f_height" type="number" inputmode="numeric" min="100" max="250" value="${esc(m.height)}"></div><div><label>Job</label><input id="f_job" maxlength="60" value="${esc(m.job)}"></div></div>
+ <label>Education</label><input id="f_edu" maxlength="60" value="${esc(m.education)}">
+ <label>Likes (choose as many as you like)</label>${Object.keys(LK).map(k=>`<div class="mu" id="lk_${k}" style="margin:8px 0 2px"><b>${k}</b></div>`+LK[k].map(v=>`<span class="chip ${sel.includes(v)?"on":""}" data-v="${v}" onclick="tl(this)">${v}</span>`).join("")).join("")}<div style="height:10px"></div>
+ <div class="two" id="sec_looking"><div><label>Age preference: min</label><input id="f_pmin" type="number" min="18" value="${m.prefMin||18}"></div><div><label>max</label><input id="f_pmax" type="number" value="${m.prefMax||40}"></div></div>
  <div class="two"><div><label>Gender</label><select id="f_gender">${o(["","Male","Female","Other"],m.gender||"")}</select></div><div><label>Want gender</label><select id="f_want">${o(["","Male","Female","Any"],m.wantGender||"")}</select></div></div>
  <div class="two">${profile?`<button class="btn g" onclick="cancelEdit()">Cancel</button>`:"<span></span>"}<button class="btn" onclick="saveProfile()">Save profile</button></div></div>`}
 function tl(el){const v=el.dataset.v,i=sel.indexOf(v);i<0?sel.push(v):sel.splice(i,1);el.classList.toggle("on",i<0)}
@@ -136,7 +140,7 @@ async function loadGal(uid,force){
  return galCache[uid];
 }
 function galHtml(main,extra){const L=[main,...(extra||[])].filter(Boolean);if(!L.length)return "";return `<div class="gal">${L.map(src=>`<img src="${src}" alt="">`).join("")}</div>${L.length>1?`<div class="mu" style="margin-top:4px">${L.length} photos · swipe</div>`:""}`}
-async function startEdit(){sel=[...(profile.likes||[])];await loadGal(user.uid);pics=[profile.photo,...(galCache[user.uid]||[])].filter(Boolean);edit=true;render()}
+async function startEdit(sec){sel=[...(profile.likes||[])];await loadGal(user.uid);pics=[profile.photo,...(galCache[user.uid]||[])].filter(Boolean);edit=true;render();if(sec)setTimeout(()=>{const e=document.getElementById(sec);if(e)e.scrollIntoView({behavior:"smooth",block:"start"})},80)}
 function cancelEdit(){edit=false;sel=[];pics=[];render()}
 async function saveProfile(){
  if(busy)return;const g=k=>$("#f_"+k).value.trim();
@@ -144,12 +148,13 @@ async function saveProfile(){
  if(!name||!dob||!gender||!want)return toast("Name, date of birth, gender and want gender are required");
  if(calcAge(dob)<18)return toast("You must be 18 or older");
  if(pics.length<MIN_PICS)return toast("Please add at least "+MIN_PICS+" photos");
- if(blocked("profile",name+" | "+g("bio")+" | "+g("loc")))return;
+ if(g("height")&&(+g("height")<100||+g("height")>250))return toast("Height must be between 100 and 250 cm");
+ if(blocked("profile",name+" | "+g("bio")+" | "+g("loc")+" | "+g("job")+" | "+g("edu")))return;
  const pmin=+g("pmin")||18,pmax=+g("pmax")||60;if(pmin<18||pmax<pmin)return toast("Check your age preference");
  busy=true;const first=!profile;
  try{
   const main=await scaleData(pics[0],400,.75),thumb=await scaleData(pics[0],96,.7);
-  const row={name,bio:g("bio"),dob,location:g("loc"),religion:g("rel"),likes:sel,gender,wantGender:want,prefMin:pmin,prefMax:pmax,photo:main,thumb};
+  const row={name,bio:g("bio"),dob,location:g("loc"),religion:g("rel"),height:g("height"),job:g("job"),education:g("edu"),likes:sel,gender,wantGender:want,prefMin:pmin,prefMax:pmax,photo:main,thumb};
   const ref=doc(db,"profiles",user.uid);
   if(profile){await updateDoc(ref,row);profile={...profile,...row}}
   else{await setDoc(ref,{...row,banned:false,isAdmin:false,createdAt:serverTimestamp()});profile=(await getDoc(ref)).data()}
@@ -160,39 +165,114 @@ async function saveProfile(){
  }catch(e){toast(friendly(e))}
  busy=false;if(first&&profile){startWatch();go("home")}else render();
 }
+function meStats(m){
+ const L=m.likes||[],photos=(m.photo?1:0)+(galCache[user.uid]||[]).length,interests=L.filter(x=>!LK.Habits.includes(x)).length;
+ const basics=[m.name,m.bio,m.dob,m.religion,m.location].filter(Boolean).length;
+ const life=[L.some(x=>SMOKE.includes(x)),L.some(x=>DRINK.includes(x)),m.height,m.job,m.education].filter(Boolean).length;
+ const look=[m.wantGender,m.prefMin&&m.prefMax].filter(Boolean).length;
+ const done=basics+life+look+Math.min(photos,MIN_PICS)+Math.min(interests,3),total=5+5+2+MIN_PICS+3;
+ return {photos,interests,basics,life,look,pct:Math.round(done/total*100)};
+}
+function nextStep(st){
+ if(st.photos<MIN_PICS){const n=MIN_PICS-st.photos;return["Add "+n+" more photo"+(n>1?"s":""),"sec_photos"]}
+ if(st.basics<5)return["Finish your basics","sec_basics"];
+ if(st.life<5)return["Add your lifestyle details","lk_Habits"];
+ if(st.interests<3)return["Pick at least 3 interests","lk_Sports"];
+ return null;
+}
+const GEAR='<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>';
+function meSettings(){meSub="settings";render();window.scrollTo(0,0)}
+function mePreview(){meSub="preview";render();window.scrollTo(0,0)}
+function meBack(){meSub="";render()}
 function meView(){
  if(edit)return profileForm();
  if(adminOpen)return adminView();
  if(premView)return premiumView();
- const m=profile,v=x=>x?esc(x):'<span class="mu">Not set</span>',row=(k,x)=>`<div class="drow"><span class="mu">${k}</span><b>${x}</b></div>`;
- return (user.emailVerified?"":`<div class="card warn"><b>Verify your email</b><p class="mu" style="margin:4px 0">We sent a link to ${esc(user.email)}.</p><button class="btn g" onclick="resend()">Resend email</button></div>`)+`<div class="card big">${galHtml(m.photo,galCache[user.uid])||av(m)}<h2 style="margin:4px">${esc(m.name)}, ${calcAge(m.dob)}</h2><div class="mu">${esc(m.location)}</div><p>${v(m.bio)}</p></div><div class="card">${row("Date of birth",esc(new Date(m.dob+"T00:00").toLocaleDateString(undefined,{day:"numeric",month:"long",year:"numeric"}))+" ("+calcAge(m.dob)+" yrs)")}${row("Location",v(m.location))}${row("Religion",v(m.religion))}${row("Likes",(m.likes||[]).length?m.likes.map(l=>`<span class="tag">${esc(l)}</span>`).join(""):v(""))}${row("Gender",v(m.gender))}${row("Want gender",v(m.wantGender))}${row("Age preference",m.prefMin+" – "+m.prefMax)}</div>
+ if(meSub=="settings")return settingsView();
+ if(meSub=="preview")return previewView();
+ const m=profile,st=meStats(m),nx=nextStep(st),prem=isPremium(),gal=galCache[user.uid]||[];
+ const chip=(key,label,val,type)=>`<button class="qchip ${val?"":"empty"}" onclick="editField('${key}','${label}','${type||""}')">${val?esc(val):label+" +"}</button>`;
+ const slots=[m.photo,...gal].filter(Boolean);
+ const grid=Array.from({length:MAX_PICS},(_,i)=>slots[i]?`<div class="pslot"><img src="${slots[i]}" alt="">${i==0?'<span class="pmain">Main</span>':""}</div>`:`<div class="pslot padd" onclick="startEdit('sec_photos')">+</div>`).join("");
+ const need=MIN_PICS-st.photos;
+ const hint=need>0?`<div class="redtxt">Add ${need} more photo${need>1?"s":""}</div>`:st.photos<MAX_PICS?`<div class="mu">Add up to ${MAX_PICS-st.photos} more for more likes</div>`:"";
+ const row=(k,x)=>`<div class="drow"><span class="mu">${k}</span><b>${x}</b></div>`,v=x=>x?esc(x):'<span class="mu">Not set</span>';
+ return `<div class="mehead"><div class="mepic">${m.photo?`<img src="${m.photo}" alt="">`:esc((m.name||"?")[0].toUpperCase())}</div><div class="mename"><h2>${esc(m.name)}, ${calcAge(m.dob)}${prem?' <span style="color:var(--pk)">★</span>':""}</h2><button class="link" style="padding:4px 0" onclick="mePreview()">Preview ›</button></div><div class="mebtns"><button class="rbtn" aria-label="Premium" onclick="openPrem()">★</button><button class="rbtn" aria-label="Settings" onclick="meSettings()">${ic(GEAR)}</button></div></div>
+ ${nx?`<div class="cbanner" onclick="startEdit('${nx[1]}')"><span class="bang">!</span><div><b>Complete your profile · ${st.pct}%</b><div class="mu">${nx[0]}</div></div></div>`:`<div class="cbanner ok"><span class="bang">✓</span><b>Your profile is complete</b></div>`}
+ <div class="qrow">${chip("location","Living in",m.location)}${chip("height","Height",m.height?m.height+" cm":"","number")}${chip("job","Job",m.job)}${chip("education","Education",m.education)}</div>
+ <div class="qrow"><button class="cchip" onclick="startEdit('sec_basics')">Basics <span class="mu">(${st.basics}/5)</span></button><button class="cchip" onclick="startEdit('lk_Habits')">Lifestyle <span class="mu">(${st.life}/5)</span></button><button class="cchip" onclick="startEdit('lk_Sports')">Interests <span class="mu">(${st.interests})</span></button><button class="cchip" onclick="startEdit('sec_looking')">Looking for <span class="mu">(${st.look}/2)</span></button></div>
+ <h3 style="margin:16px 0 2px">My photos ${need>0?'<span class="bang" style="display:inline-flex;vertical-align:middle">!</span>':""}</h3>${hint}
+ <div class="card" style="margin-top:8px"><div class="pgrid">${grid}</div><div class="row" style="margin-top:12px;justify-content:space-between"><span class="mu" style="flex:1">Get more likes with ${MAX_PICS} photos.</span><button class="btn" style="width:auto;margin:0;padding:10px 24px" onclick="startEdit('sec_photos')">Edit</button></div></div>
+ <h3 style="margin:16px 0 8px">About me</h3><div class="card"><p style="margin:0 0 8px">${v(m.bio)}</p>${row("Date of birth",esc(new Date(m.dob+"T00:00").toLocaleDateString(undefined,{day:"numeric",month:"long",year:"numeric"})))}${row("Religion",v(m.religion))}${row("Looking for",esc(m.wantGender||"-")+", "+m.prefMin+" – "+m.prefMax)}${row("Interests",(m.likes||[]).length?m.likes.map(l=>`<span class="tag">${esc(l)}</span>`).join(""):v(""))}</div>
  ${premBlock()}
- <button class="btn" onclick="startEdit()">Edit profile</button>
- ${m.isAdmin?`<button class="btn g" onclick="openAdmin()">Admin panel</button>`:""}
- <button class="btn g" onclick="togglePol()">Policy ${showPol?"▲":"▼"}</button>${showPol?policy():""}
- ${notifBtn()}${installBtn()}
- <button class="btn g" style="margin-top:22px" onclick="logout()">Log out</button>`}
+ <button class="btn" onclick="startEdit()">Edit profile</button>`}
+function settingsView(){
+ return `<button class="btn g" style="margin-top:0" onclick="meBack()">← Back</button><h3>Settings</h3><div class="card"><div class="drow"><span class="mu">Email</span><b style="word-break:break-all">${esc(user.email)}</b></div></div>${premBlock()}${notifBtn()}${installBtn()}${profile.isAdmin?`<button class="btn g" onclick="openAdmin()">Admin panel</button>`:""}<button class="btn g" onclick="togglePol()">Policy ${showPol?"▲":"▼"}</button>${showPol?policy():""}<button class="btn g" style="margin-top:22px" onclick="logout()">Log out</button>`}
+function previewView(){
+ const m=profile,L=m.likes||[],info=[m.job,m.education,m.height?m.height+" cm":""].filter(Boolean);
+ return `<button class="btn g" style="margin-top:0" onclick="meBack()">← Back</button><div class="mu" style="text-align:center;margin:8px 0">This is how others see you</div><div class="card big">${galHtml(m.photo,galCache[user.uid])||av(m)}<h2 style="margin:8px 0 2px">${esc(m.name)}, ${calcAge(m.dob)}</h2><div class="mu">${esc(m.location)}${m.religion?" · "+esc(m.religion):""}</div>${info.length?`<div class="mu">${info.map(esc).join(" · ")}</div>`:""}<p>${esc(m.bio)}</p>${L.map(l=>`<span class="tag">${esc(l)}</span>`).join("")}</div>`}
+function editField(key,label,type){
+ closeSheet();const el=document.createElement("div");el.id="sheet";
+ el.innerHTML=`<div class="sheetbox"><b>${esc(label)}</b><input id="sf" ${type=="number"?'type="number" inputmode="numeric" min="100" max="250"':""} maxlength="60" value="${esc(profile[key]||"")}" placeholder="${esc(label)}"><div class="two"><button class="btn g" onclick="closeSheet()">Cancel</button><button class="btn" onclick="saveField('${key}')">Save</button></div></div>`;
+ document.body.appendChild(el);setTimeout(()=>{const i=$("#sf");if(i)i.focus()},50);
+}
+function closeSheet(){const e=$("#sheet");if(e)e.remove()}
+async function saveField(key){
+ const v=$("#sf").value.trim();
+ if(key=="height"&&v&&(+v<100||+v>250))return toast("Height must be between 100 and 250 cm");
+ if(blocked("profile",v))return;
+ try{await updateDoc(doc(db,"profiles",user.uid),{[key]:v});profile[key]=v;closeSheet();render()}catch(e){toast(friendly(e))}
+}
 function togglePol(){showPol=!showPol;render();if(showPol)setTimeout(()=>window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"}),50)}
 
 /* ---------- home feed ---------- */
 async function loadHidden(){try{const s=await getDocs(query(collection(db,"flags"),where("count",">=",HIDE)));hidden=new Set(s.docs.map(d=>d.id))}catch(e){hidden=new Set()}}
 let postsLast=null,postsMore=false;
 async function loadHome(more){
- if(!more)await loadHidden();
+ if(!more)await Promise.all([loadHidden(),loadMyLinks()]);
  try{
   const base=[collection(db,"posts"),orderBy("createdAt","desc")];
   const s=await getDocs(more&&postsLast?query(...base,startAfter(postsLast),limit(15)):query(...base,limit(15)));
   postsLast=s.docs[s.docs.length-1]||postsLast;postsMore=s.docs.length==15;
   const add=s.docs.map(d=>({id:d.id,likes:[],...d.data()})).filter(p=>p.uid==user.uid||profile.isAdmin||!(hidden.has("post_"+p.id)||hidden.has("user_"+p.uid)));
+  profCache[user.uid]=profile;
+  await Promise.all([...new Set(add.map(p=>p.uid))].filter(u=>!(u in profCache)).map(async u=>{try{const q=await getDoc(doc(db,"profiles",u));profCache[u]=q.exists()?q.data():null}catch(e){profCache[u]=null}}));
   posts=more&&posts?[...posts,...add]:add;
  }catch(e){toast(friendly(e));posts=posts||[]}
  if(tab=="home")render();
 }
+async function loadMyLinks(){
+ try{const [ls,ms]=await Promise.all([getDocs(query(collection(db,"likes"),where("from","==",user.uid))),getDocs(query(collection(db,"matches"),where("users","array-contains",user.uid)))]);
+  iLiked=new Set(ls.docs.map(d=>d.data().to));iMatched=new Set(ms.docs.map(d=>d.data().users.find(x=>x!=user.uid)))}catch(e){}
+}
+function ago(ts){const t=ts&&ts.toMillis?ts.toMillis():Date.now(),x=Math.max(1,Math.floor((Date.now()-t)/1000));if(x<60)return "Just now";if(x<3600)return Math.floor(x/60)+" min ago";if(x<86400)return Math.floor(x/3600)+" h ago";return Math.floor(x/86400)+" d ago"}
 function homeView(){
  if(posts===null)return loading();
  if(!posts.length)return `<div class="card big"><p>No posts yet. Be the first to post!</p><button class="btn" onclick="go('create')">Create post</button></div>`;
- return posts.map(p=>{const liked=p.likes.includes(user.uid),mine=p.uid==user.uid;
- return `<div class="card"><div class="row">${av(p)}<div><b>${esc(p.name)}</b><div class="mu">${when(p.createdAt)}</div></div></div>${p.text?`<p>${esc(p.text)}</p>`:""}${p.img?`<img class="pimg" src="${p.img}" alt="">`:""}<div class="acts2"><button onclick="likePost('${p.id}')">${ic(H,liked)} ${p.likes.length}</button><button onclick="toggleC('${p.id}')">${ic(CB)} ${cmts[p.id]?cmts[p.id].length:"Comments"}</button><span style="flex:1"></span>${mine||profile.isAdmin?`<button onclick="delPost('${p.id}')">Delete</button>`:`<button onclick="reportPost('${p.id}','${p.uid}')">Report</button>`}</div>${openC[p.id]?commentBox(p.id):""}</div>`}).join("")+(postsMore?`<button class="btn g" onclick="loadHome(true)">Load more</button>`:"")}
+ return posts.map(postHtml).join("")+(postsMore?`<button class="btn g" onclick="loadHome(true)">Load more</button>`:"");
+}
+function postHtml(p){
+ const a=profCache[p.uid]||{},liked=(p.likes||[]).includes(user.uid),mine=p.uid==user.uid,g=a.gender;
+ const badge=a.dob?`<span class="abadge ${g=="Female"?"f":g=="Male"?"m":"o"}">${g=="Female"?"♀":g=="Male"?"♂":"⚥"} ${calcAge(a.dob)}</span>`:"";
+ const hi=mine?"":iMatched.has(p.uid)?`<button class="sayhi" onclick="go('msg')">Message</button>`:iLiked.has(p.uid)?`<span class="sayhi done">Hi sent ✓</span>`:`<button class="sayhi" onclick="sayHi('${p.uid}')">Say Hi</button>`;
+ const own=mine||profile.isAdmin;
+ return `<div class="pst"><div class="pav" onclick="viewUser('${p.uid}')">${av({name:p.name,thumb:a.thumb||p.thumb})}${badge}</div><div class="pbody"><div class="phead"><div style="min-width:0"><b class="pname" onclick="viewUser('${p.uid}')">${esc(a.name||p.name)}</b><div class="mu">${ago(p.createdAt)}</div></div><button class="pmore" onclick="${own?`delPost('${p.id}')`:`reportPost('${p.id}','${p.uid}')`}">${own?"Delete":"Report"}</button></div>${p.text?`<p class="ptext">${esc(p.text)}</p>`:""}${p.img?`<img class="pimg2" src="${p.img}" alt="" onclick="viewPost('${p.id}')">`:""}<div class="pact">${hi}<span style="flex:1"></span><button aria-label="Like" onclick="likePost('${p.id}')">${ic(H,liked)} ${(p.likes||[]).length}</button><button aria-label="Comments" onclick="toggleC('${p.id}')">${ic(CB)} ${cmts[p.id]?cmts[p.id].length:""}</button></div>${openC[p.id]?commentBox(p.id):""}</div></div>`}
+async function sayHi(uid){
+ try{
+  await setDoc(doc(db,"likes",user.uid+"_"+uid),{from:user.uid,to:uid,createdAt:serverTimestamp()});iLiked.add(uid);
+  const back=await getDoc(doc(db,"likes",uid+"_"+user.uid));
+  if(back.exists()){const users=[user.uid,uid].sort();await setDoc(doc(db,"matches",users.join("_")),{users,createdAt:serverTimestamp()});iMatched.add(uid);toast("It is a match!")}else toast("Hi sent!");
+ }catch(e){toast(e.code=="permission-denied"?"You already said hi":friendly(e))}
+ render();
+}
+function viewPost(id){const p=posts.find(x=>x.id==id);if(!p||!p.img)return;const e=document.createElement("div");e.id="lbox";e.onclick=()=>e.remove();e.innerHTML=`<img src="${p.img}" alt="">`;document.body.appendChild(e)}
+async function viewUser(uid){
+ const a=profCache[uid];if(!a)return;closeSheet();
+ const info=[a.job,a.education,a.height?a.height+" cm":""].filter(Boolean),box=document.createElement("div");box.id="sheet";
+ box.innerHTML=`<div class="sheetbox big"><button class="link" onclick="closeSheet()" style="float:right">Close ✕</button><div id="vu" style="clear:both">${galHtml(a.photo,galCache[uid])||av(a)}</div><h2 style="margin:8px 0 2px">${esc(a.name)}, ${calcAge(a.dob)}</h2><div class="mu">${esc(a.location)}${a.religion?" · "+esc(a.religion):""}</div>${info.length?`<div class="mu">${info.map(esc).join(" · ")}</div>`:""}<p>${esc(a.bio)}</p>${(a.likes||[]).map(l=>`<span class="tag">${esc(l)}</span>`).join("")}${uid==user.uid?"":`<button class="btn" onclick="closeSheet();sayHi('${uid}')">Say Hi</button><button class="link" onclick="closeSheet();reportUser('${uid}')">Report this profile</button>`}</div>`;
+ document.body.appendChild(box);
+ if(!galCache[uid])loadGal(uid).then(()=>{const e=$("#vu");if(e&&$("#sheet"))e.innerHTML=galHtml(a.photo,galCache[uid])||av(a)});
+}
 async function likePost(id){const p=posts.find(x=>x.id==id),liked=p.likes.includes(user.uid);try{await updateDoc(doc(db,"posts",id),{likes:liked?arrayRemove(user.uid):arrayUnion(user.uid)});p.likes=liked?p.likes.filter(x=>x!=user.uid):[...p.likes,user.uid]}catch(e){toast(friendly(e))}render()}
 async function delPost(id){if(!confirm("Delete this post?"))return;try{await deleteDoc(doc(db,"posts",id));posts=posts.filter(x=>x.id!=id)}catch(e){toast(friendly(e))}render()}
 async function toggleC(id){openC[id]=!openC[id];render();if(openC[id]&&!cmts[id])await loadComments(id)}
@@ -246,7 +326,7 @@ function matchCore(){
  if(cands===null)return loading();
  if(!cands.length)return `<div class="card big"><p>No more profiles right now.<br><span class="mu">Check back later, or change your age preference or want gender in the Me tab.</span></p><button class="btn g" onclick="resetPass()">Start over</button></div>`;
  const p=cands[0];
- return `<div class="card big"><div id="galbox">${p.photo?galHtml(p.photo,galCache[p.id]||[]):av(p)}</div><h2 style="margin:8px 0 2px">${esc(p.name)}, ${calcAge(p.dob)}</h2><div class="mu">${esc(p.location)}${p.religion?" · "+esc(p.religion):""}</div><p>${esc(p.bio)}</p>${(p.likes||[]).map(l=>`<span class="tag">${esc(l)}</span>`).join("")}<div class="acts"><button class="rb" aria-label="Pass" onclick="swipe('${p.id}',0)">✖</button><button class="rb" aria-label="Like" onclick="swipe('${p.id}',1)">${ic(H,1)}</button></div><button class="link" onclick="reportUser('${p.id}')">Report this profile</button></div>`}
+ return `<div class="card big"><div id="galbox">${p.photo?galHtml(p.photo,galCache[p.id]||[]):av(p)}</div><h2 style="margin:8px 0 2px">${esc(p.name)}, ${calcAge(p.dob)}</h2><div class="mu">${esc(p.location)}${p.religion?" · "+esc(p.religion):""}</div>${[p.job,p.education,p.height?p.height+" cm":""].filter(Boolean).length?`<div class="mu">${[p.job,p.education,p.height?p.height+" cm":""].filter(Boolean).map(esc).join(" · ")}</div>`:""}<p>${esc(p.bio)}</p>${(p.likes||[]).map(l=>`<span class="tag">${esc(l)}</span>`).join("")}<div class="acts"><button class="rb" aria-label="Pass" onclick="swipe('${p.id}',0)">✖</button><button class="rb" aria-label="Like" onclick="swipe('${p.id}',1)">${ic(H,1)}</button></div><button class="link" onclick="reportUser('${p.id}')">Report this profile</button></div>`}
 function likesYouCard(){
  if(!likesYou.length)return "";
  if(!isPremium())return `<div class="card big"><b>${likesYou.length} ${likesYou.length==1?"person":"people"} liked you</b><p class="mu" style="margin:4px 0 8px">Go Premium to see who.</p><button class="btn g" onclick="go('me');openPrem()">★ Go Premium</button></div>`;
@@ -588,4 +668,4 @@ async function installApp(){if(!deferredPrompt)return;deferredPrompt.prompt();tr
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;if((!user&&view=="landing")||(user&&profile&&tab=="me"&&!edit&&!adminOpen&&!premView))render()});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 init();
-Object.assign(window,{googleSignIn,acceptPolicy,togglePolBox,startCall,acceptCall,declineCall,hangUp,toggleMute,toggleCam,loadHome,enableNotif,installApp,go,setView,startEdit,cancelEdit,togglePol,tl,addPics,rmPic,mainPic,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
+Object.assign(window,{editField,closeSheet,saveField,sayHi,viewUser,viewPost,meSettings,mePreview,meBack,googleSignIn,acceptPolicy,togglePolBox,startCall,acceptCall,declineCall,hangUp,toggleMute,toggleCam,loadHome,enableNotif,installApp,go,setView,startEdit,cancelEdit,togglePol,tl,addPics,rmPic,mainPic,saveProfile,auth,logout,resend,likePost,delPost,toggleC,addComment,pickPost,submitPost,reportUser,reportPost,swipe,resetPass,openChat,closeChat,sendMsg,blockUser,openAdmin,closeAdmin,checkVerified,setBan,adminDelPost,dismiss,openPrem,closePrem,submitPay,setAdminTab,filterUsers,toggleU,adminBan,adminPrem,adminRevoke,dismissBad,approvePay,rejectPay,showFirst});
