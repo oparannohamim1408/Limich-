@@ -340,7 +340,7 @@ function postHtml(p){
  const hi=mine?"":iMatched.has(p.uid)?`<button class="sayhi sm" onclick="go('msg')">Message</button>`:iLiked.has(p.uid)?`<span class="sayhi sm done">Hi sent ✓</span>`:`<button class="sayhi sm" onclick="sayHi('${p.uid}')">Say Hi</button>`;
  const n=cmtCount[p.id]!==undefined?cmtCount[p.id]:(cmts[p.id]?cmts[p.id].length:0);
  const media=imgs.length?`<div class="igmedia" ondblclick="likeOnce('${p.id}')"><div class="pcar" onscroll="carDots(this)">${imgs.map((src,i)=>`<img src="${src}" alt="" onclick="viewPost('${p.id}',${i})">`).join("")}</div>${imgs.length>1?`<div class="dots">${imgs.map((_,i)=>`<i class="${i?"":"on"}"></i>`).join("")}</div>`:""}</div>`:(p.text?`<div class="igtext">${esc(p.text)}</div>`:"");
- return `<article class="ig"><div class="ighead"><div class="igav ${hasSt?"ring":""}" onclick="${hasSt?`openStory('${p.uid}')`:`viewUser('${p.uid}')`}">${av({name:p.name,thumb:a.thumb||p.thumb})}</div><div class="igtxt" onclick="viewUser('${p.uid}')"><b>${name}</b>${pill}<div class="mu">${a.location?esc(a.location)+" · ":""}${ago(p.createdAt)}</div></div>${hi}<button class="igmenu" aria-label="More options" onclick="postMenu('${p.id}')">${ic(MENU)}</button></div>${media}<div class="igacts"><button aria-label="Like" onclick="likePost('${p.id}')">${ic(H,liked)} ${(p.likes||[]).length}</button><button aria-label="Comments" onclick="toggleC('${p.id}')">${ic(CB)} ${n}</button><button aria-label="Share" onclick="sharePost('${p.id}')">${ic(SHARE)}</button><span style="flex:1"></span><button aria-label="Save" onclick="toggleSave('${p.id}')">${ic(BOOK,saved.has(p.id))}</button></div>${imgs.length&&p.text?`<div class="igcap"><b>${name}</b> ${esc(p.text)}</div>`:""}${n>0&&!openC[p.id]?`<button class="igview" onclick="toggleC('${p.id}')">View all ${n} comment${n>1?"s":""}</button>`:""}${openC[p.id]?`<div class="cmbox">${commentBox(p.id)}</div>`:""}</article>`;
+ return `<article class="ig"><div class="ighead"><div class="igav ${hasSt?"ring":""}" onclick="${hasSt?`openStory('${p.uid}')`:`viewUser('${p.uid}')`}">${av({name:p.name,thumb:a.thumb||p.thumb})}</div><div class="igtxt" onclick="viewUser('${p.uid}')"><b>${name}</b>${pill}<div class="mu">${a.location?esc(a.location)+" · ":""}${ago(p.createdAt)}</div></div><button class="igmenu" aria-label="More options" onclick="postMenu('${p.id}')">${ic(MENU)}</button></div>${imgs.length&&p.text?`<div class="igcap top">${esc(p.text)}</div>`:""}${media}<div class="igacts"><button aria-label="Like" onclick="likePost('${p.id}')">${ic(H,liked)} ${(p.likes||[]).length}</button><button aria-label="Comments" onclick="toggleC('${p.id}')">${ic(CB)} ${n}</button><button aria-label="Share" onclick="sharePost('${p.id}')">${ic(SHARE)}</button><span style="flex:1"></span><button aria-label="Save" onclick="toggleSave('${p.id}')">${ic(BOOK,saved.has(p.id))}</button></div>${n>0&&!openC[p.id]?`<button class="igview" onclick="toggleC('${p.id}')">View all ${n} comment${n>1?"s":""}</button>`:""}${openC[p.id]?`<div class="cmbox">${commentBox(p.id)}</div>`:""}</article>`;
 }
 function carDots(el){const i=Math.round(el.scrollLeft/el.clientWidth);el.parentNode.querySelectorAll(".dots i").forEach((x,k)=>x.className=k==i?"on":"")}
 function likeOnce(id){const p=findPost(id);if(p&&!(p.likes||[]).includes(user.uid))likePost(id)}
@@ -354,9 +354,14 @@ async function toggleSave(id){
  render();
 }
 function postMenu(id){
- const p=findPost(id);if(!p)return;const mine=p.uid==user.uid;closeSheet();
+ const p=findPost(id);if(!p)return;const mine=p.uid==user.uid,own=mine||profile.isAdmin;closeSheet();
+ const items=[];
+ if(!mine)items.push(iMatched.has(p.uid)?`<button class="btn g" onclick="closeSheet();go('msg')">Message</button>`:iLiked.has(p.uid)?`<button class="btn g" disabled>Hi sent ✓</button>`:`<button class="btn g" onclick="closeSheet();sayHi('${p.uid}')">Say Hi (send a like)</button>`);
+ if(!mine)items.push(`<button class="btn g" onclick="closeSheet();reportPost('${id}','${p.uid}')">Report post</button>`);
+ if(own)items.push(`<button class="btn g" onclick="closeSheet();delPost('${id}')">Delete post</button>`);
+ items.push(`<button class="btn" onclick="closeSheet()">Cancel</button>`);
  const el=document.createElement("div");el.id="sheet";
- el.innerHTML=`<div class="sheetbox"><button class="btn g" style="margin-top:0" onclick="closeSheet();viewUser('${p.uid}')">View profile</button>${mine?"":`<button class="btn g" onclick="closeSheet();sayHi('${p.uid}')">Say Hi</button>`}<button class="btn g" onclick="closeSheet();sharePost('${id}')">Share</button>${(mine||profile.isAdmin)?`<button class="btn g" onclick="closeSheet();delPost('${id}')">Delete post</button>`:`<button class="btn g" onclick="closeSheet();reportPost('${id}','${p.uid}')">Report post</button>`}<button class="btn" onclick="closeSheet()">Cancel</button></div>`;
+ el.innerHTML=`<div class="sheetbox">${items.map((h,i)=>i?h:h.replace('class="btn','style="margin-top:0" class="btn')).join("")}</div>`;
  el.onclick=e=>{if(e.target==el)closeSheet()};document.body.appendChild(el);
 }
 async function openSaved(){

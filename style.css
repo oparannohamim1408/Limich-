@@ -166,3 +166,4 @@ nav button{position:relative}
 :root[data-theme="dark"] .warn{background:#3a1226}
 :root[data-theme="dark"] .tag{color:#ffb3cf}
 :root[data-theme="dark"] .stav.ring.seen{background:#5a4450}
+.igcap.top{padding:0 14px 10px;font-size:16px}
